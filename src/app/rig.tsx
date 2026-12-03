@@ -294,7 +294,7 @@ const RigScreen: React.FC = () => {
 
                   // A tile never changes shape when it becomes or stops being the current status: the border
                   // is always there (white only on the current one), the CURRENT line is always laid out
-                  // (transparent on the others) and the text is upper-cased here rather than by the style.
+                  // (tile-colored on the others) and the text is upper-cased here rather than by the style.
                   // The key also changes with the current flag and text size, so the tile is rebuilt fresh
                   // instead of updated in place. Updating it in place blanked its text on the ZX70.
                   return (
@@ -310,7 +310,9 @@ const RigScreen: React.FC = () => {
                         <Text style={[styles.tileText, { color: textColor, fontSize, lineHeight: Math.round(fontSize * 1.15) }]} numberOfLines={2} allowFontScaling={false}>
                           {(status.Text || '').toUpperCase()}
                         </Text>
-                        <Text style={[styles.currentTag, { color: isCurrent ? textColor : 'transparent' }]} allowFontScaling={false} importantForAccessibility="no">
+                        {/* Hidden on the other tiles by matching the tile color: the ZX70 ignores a
+                            transparent text color and showed CURRENT on every tile. */}
+                        <Text style={[styles.currentTag, { color: isCurrent ? textColor : backgroundColor }]} allowFontScaling={false} importantForAccessibility="no">
                           {t('rig.current', 'CURRENT')}
                         </Text>
                       </View>
@@ -418,7 +420,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 90,
   },
-  tileSpacer: { backgroundColor: 'transparent', borderColor: 'transparent' },
+  tileSpacer: { backgroundColor: 'transparent', borderWidth: 0 },
   tileContent: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   tileText: { fontWeight: '900', textAlign: 'center' },
   currentTag: { marginTop: 6, fontSize: 14, fontWeight: '800', letterSpacing: 2, opacity: 0.9 },
