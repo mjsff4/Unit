@@ -61,6 +61,25 @@ export const syncRigModeAutoStart = (): void => {
   syncAutoStart(isRigModeEnabled());
 };
 
+const RIG_MAP_HIDDEN = 'RIG_MAP_HIDDEN';
+
+/** Whether the rig board is set to big tiles only, without the map beside them. */
+export const isRigMapHidden = (): boolean => {
+  try {
+    return storage.getBoolean(RIG_MAP_HIDDEN) === true;
+  } catch {
+    return false;
+  }
+};
+
+export const setRigMapHidden = (hidden: boolean): void => {
+  try {
+    storage.set(RIG_MAP_HIDDEN, hidden);
+  } catch (error) {
+    logger.warn({ message: 'Could not save the rig map setting', context: { error } });
+  }
+};
+
 export const onRigModeChange = (listener: RigModeListener): (() => void) => {
   listeners.add(listener);
   return () => {

@@ -3,25 +3,27 @@
  *
  * A full-screen, glove-friendly board for a vehicle-mounted tablet: every status the unit can set as
  * a big colored tile, with the unit, its current status and time in it, the active call, and GPS
- * health across the top. Tapping a tile runs the normal status flow (the app's status sheet handles
+ * health across the top. A dark map with the rig, the call and the route sits beside the tiles
+ * (TILES ONLY hides it). Tapping a tile runs the normal status flow (the app's status sheet handles
  * destinations, notes, offline queueing and saving), so dispatch sees exactly what the regular
  * buttons send. The screen stays awake while the board is up.
  */
 import { useKeepAwake } from 'expo-keep-awake';
 import { Redirect, Stack, useRouter } from 'expo-router';
-import { ListChecks, LogOut, Map as MapIcon, Navigation, Siren } from 'lucide-react-native';
+import { LayoutGrid, ListChecks, LogOut, Map as MapIcon, Navigation, Siren } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { RigMap } from '@/components/rig/rig-map';
 import { RigStatusConfirm } from '@/components/rig/rig-status-confirm';
 import { HoldToConfirmButton } from '@/components/status/hold-to-confirm-button';
 import { useAuthStore } from '@/lib/auth';
 import { isFieldRedacted, ProtectedFieldIds } from '@/lib/data-protection/redacted';
 import { openMapsWithDirections } from '@/lib/navigation';
 import { getOfferedStatuses, resolveCurrentStatusId } from '@/lib/status-flow';
-import { setRigModeEnabled } from '@/lib/storage/rig-mode';
+import { isRigMapHidden, setRigMapHidden, setRigModeEnabled } from '@/lib/storage/rig-mode';
 import { readableColors } from '@/lib/utils';
 import { type StatusesResultData } from '@/models/v4/statuses/statusesResultData';
 import { useCoreStore } from '@/stores/app/core-store';
@@ -35,6 +37,11 @@ const MUTED_TEXT = '#9fb0c8';
 const TICK_MS = 5000;
 
 type GpsHealth = 'good' | 'stale' | 'none';
+
+/** Columns for the narrower tile column beside the map (sized for the ZX70's 7-inch screen). */
+const columnsBesideMap = (count: number): number => (count <= 4 ? 1 : 2);
+/** More statuses than this (say, with all statuses shown) don't fit beside the map; tiles take the board. */
+const MAX_TILES_BESIDE_MAP = 8;
 
 const columnsFor = (count: number): number => {
   if (count <= 2) return Math.max(count, 1);
@@ -103,6 +110,7 @@ const RigScreen: React.FC = () => {
   const [showAllStatuses, setShowAllStatuses] = useState(false);
   const [confirmStatus, setConfirmStatus] = useState<StatusesResultData | null>(null);
   const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
+  const [mapHidden, setMapHidden] = useState(() => isRigMapHidden());
 
   const handleGridLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -180,6 +188,13 @@ const RigScreen: React.FC = () => {
     }
   }, [activeCall?.CallId, router]);
 
+  const handleToggleMap = useCallback(() => {
+    setMapHidden((hidden) => {
+      setRigMapHidden(!hidden);
+      return !hidden;
+    });
+  }, []);
+
   const handleExitRigMode = useCallback(() => {
     setRigModeEnabled(false);
     showToast('info', t('rig.exited', 'Rig mode off'));
@@ -191,7 +206,8 @@ const RigScreen: React.FC = () => {
   }
 
   const statuses = offered.offered;
-  const columns = columnsFor(statuses.length);
+  const showMap = !mapHidden && !!activeUnitId && statuses.length <= MAX_TILES_BESIDE_MAP;
+  const columns = showMap ? columnsBesideMap(statuses.length) : columnsFor(statuses.length);
   const rows: (typeof statuses)[] = [];
   for (let i = 0; i < statuses.length; i += columns) {
     rows.push(statuses.slice(i, i + columns));
@@ -245,56 +261,70 @@ const RigScreen: React.FC = () => {
         </View>
       </View>
 
-      {/* Status tiles */}
-      <View style={styles.grid} onLayout={handleGridLayout}>
-        {!activeUnitId || statuses.length === 0 ? (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyTitle}>{t('rig.pick_unit', 'Pick your unit in the full app first')}</Text>
-            <Pressable style={styles.footerButton} onPress={handleOpenApp} accessibilityRole="button">
-              <MapIcon size={24} color="#ffffff" />
-              <Text style={styles.footerButtonText}>{t('rig.open_app', 'Full app')}</Text>
-            </Pressable>
+      <View style={styles.middle}>
+        {/* Map: rig, call and route (beside the tiles unless TILES ONLY is on) */}
+        {showMap ? (
+          <View style={styles.mapPanel}>
+            <RigMap
+              callId={activeCall?.CallId ? String(activeCall.CallId) : null}
+              callLatitude={callNavigation?.latitude ?? null}
+              callLongitude={callNavigation?.longitude ?? null}
+              unitId={activeUnitId ? String(activeUnitId) : null}
+            />
           </View>
-        ) : (
-          rows.map((row, rowIndex) => (
-            <View key={`row-${rowIndex}`} style={styles.gridRow}>
-              {row.map((status) => {
-                const isCurrent = String(status.Id) === currentStatusId;
-                const { backgroundColor, textColor } = readableColors(status.BColor, '#ffffff');
-                const fontSize = tileFontSizeFor(status.Text, tileWidth, tileHeight);
+        ) : null}
 
-                // A tile never changes shape when it becomes or stops being the current status: the border
-                // is always there (white only on the current one), the CURRENT line is always laid out
-                // (transparent on the others) and the text is upper-cased here rather than by the style.
-                // The key also changes with the current flag and text size, so the tile is rebuilt fresh
-                // instead of updated in place. Updating it in place blanked its text on the ZX70.
-                return (
-                  <Pressable
-                    key={`${status.Id}:${isCurrent ? 'current' : 'other'}:${Math.round(fontSize)}`}
-                    testID={`rig-status-${status.Id}`}
-                    style={({ pressed }) => [styles.tile, { backgroundColor, borderColor: isCurrent ? '#ffffff' : backgroundColor, opacity: pressed ? 0.75 : 1 }]}
-                    onPress={() => handleStatusPress(status)}
-                    accessibilityRole="button"
-                    accessibilityLabel={isCurrent ? `${status.Text}, ${t('status.current')}` : status.Text}
-                  >
-                    <View style={styles.tileContent}>
-                      <Text style={[styles.tileText, { color: textColor, fontSize, lineHeight: Math.round(fontSize * 1.15) }]} numberOfLines={2} allowFontScaling={false}>
-                        {(status.Text || '').toUpperCase()}
-                      </Text>
-                      <Text style={[styles.currentTag, { color: isCurrent ? textColor : 'transparent' }]} allowFontScaling={false} importantForAccessibility="no">
-                        {t('rig.current', 'CURRENT')}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-              {/* Keep tiles in a short last row the same width as the rows above */}
-              {Array.from({ length: columns - row.length }).map((_, i) => (
-                <View key={`spacer-${rowIndex}-${i}`} style={[styles.tile, styles.tileSpacer]} />
-              ))}
+        {/* Status tiles */}
+        <View style={styles.grid} onLayout={handleGridLayout}>
+          {!activeUnitId || statuses.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyTitle}>{t('rig.pick_unit', 'Pick your unit in the full app first')}</Text>
+              <Pressable style={styles.footerButton} onPress={handleOpenApp} accessibilityRole="button">
+                <MapIcon size={24} color="#ffffff" />
+                <Text style={styles.footerButtonText}>{t('rig.open_app', 'Full app')}</Text>
+              </Pressable>
             </View>
-          ))
-        )}
+          ) : (
+            rows.map((row, rowIndex) => (
+              <View key={`row-${rowIndex}`} style={styles.gridRow}>
+                {row.map((status) => {
+                  const isCurrent = String(status.Id) === currentStatusId;
+                  const { backgroundColor, textColor } = readableColors(status.BColor, '#ffffff');
+                  const fontSize = tileFontSizeFor(status.Text, tileWidth, tileHeight);
+
+                  // A tile never changes shape when it becomes or stops being the current status: the border
+                  // is always there (white only on the current one), the CURRENT line is always laid out
+                  // (transparent on the others) and the text is upper-cased here rather than by the style.
+                  // The key also changes with the current flag and text size, so the tile is rebuilt fresh
+                  // instead of updated in place. Updating it in place blanked its text on the ZX70.
+                  return (
+                    <Pressable
+                      key={`${status.Id}:${isCurrent ? 'current' : 'other'}:${Math.round(fontSize)}`}
+                      testID={`rig-status-${status.Id}`}
+                      style={({ pressed }) => [styles.tile, { backgroundColor, borderColor: isCurrent ? '#ffffff' : backgroundColor, opacity: pressed ? 0.75 : 1 }]}
+                      onPress={() => handleStatusPress(status)}
+                      accessibilityRole="button"
+                      accessibilityLabel={isCurrent ? `${status.Text}, ${t('status.current')}` : status.Text}
+                    >
+                      <View style={styles.tileContent}>
+                        <Text style={[styles.tileText, { color: textColor, fontSize, lineHeight: Math.round(fontSize * 1.15) }]} numberOfLines={2} allowFontScaling={false}>
+                          {(status.Text || '').toUpperCase()}
+                        </Text>
+                        <Text style={[styles.currentTag, { color: isCurrent ? textColor : 'transparent' }]} allowFontScaling={false} importantForAccessibility="no">
+                          {t('rig.current', 'CURRENT')}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+                {/* Keep tiles in a short last row the same width as the rows above */}
+                {Array.from({ length: columns - row.length }).map((_, i) => (
+                  <View key={`spacer-${rowIndex}-${i}`} style={[styles.tile, styles.tileSpacer]} />
+                ))}
+              </View>
+            ))
+          )}
+        </View>
       </View>
 
       {/* Footer: navigate to the active call, all statuses, exit (the only way off the board) */}
@@ -310,6 +340,13 @@ const RigScreen: React.FC = () => {
           <Pressable style={styles.footerButton} onPress={() => setShowAllStatuses((value) => !value)} accessibilityRole="button" testID="rig-toggle-all">
             <ListChecks size={24} color="#ffffff" />
             <Text style={styles.footerButtonText}>{showAllStatuses ? t('status.show_next_statuses') : t('status.show_all_statuses', { count: offered.hiddenCount })}</Text>
+          </Pressable>
+        ) : null}
+
+        {activeUnitId ? (
+          <Pressable style={styles.footerButton} onPress={handleToggleMap} accessibilityRole="button" testID="rig-toggle-map">
+            {mapHidden ? <MapIcon size={24} color="#ffffff" /> : <LayoutGrid size={24} color="#ffffff" />}
+            <Text style={styles.footerButtonText}>{mapHidden ? t('rig.show_map', 'MAP') : t('rig.hide_map', 'TILES ONLY')}</Text>
           </Pressable>
         ) : null}
 
@@ -369,6 +406,8 @@ const styles = StyleSheet.create({
   gpsDot: { width: 16, height: 16, borderRadius: 8 },
   gpsText: { color: '#ffffff', fontSize: 15, fontWeight: '700', flexShrink: 1 },
   clockText: { color: '#ffffff', fontSize: 22, fontWeight: '800', marginLeft: 'auto' },
+  middle: { flex: 1, flexDirection: 'row', gap: 10 },
+  mapPanel: { flex: 1.7, marginVertical: 8, borderWidth: 1, borderColor: PANEL_BORDER },
   grid: { flex: 1, paddingVertical: 8, gap: 10 },
   gridRow: { flex: 1, flexDirection: 'row', gap: 10 },
   tile: {
