@@ -241,7 +241,14 @@ export const StatusBottomSheet = () => {
 
   // A held status saves straight away unless it still needs the crew: a required note, or a destination
   // the sheet cannot fill from the active / dispatched call.
-  const canSubmitHeldStatus = canSubmitStatusWithoutInput(selectedStatus, { allowsCalls, hasDefaultCall: !!defaultCall });
+  // ZX70 build: the rig board's confirm screen picks the destination itself and hands it over with the
+  // hold, so a held status that already carries an allowed destination (and needs no typed note) saves too.
+  const hasHeldDestination =
+    (selectedDestinationType === 'call' && !!selectedCall && allowsCalls) ||
+    (selectedDestinationType === 'station' && !!selectedStation && allowsStations) ||
+    (selectedDestinationType === 'poi' && !!selectedPoi && allowsPois);
+  const canSubmitHeldStatus =
+    canSubmitStatusWithoutInput(selectedStatus, { allowsCalls, hasDefaultCall: !!defaultCall }) || (!!selectedStatus && Number(selectedStatus.Note) !== 2 && hasHeldDestination);
 
   const effectiveDestination = React.useMemo((): StatusDestination => {
     if (!selectedStatus) {

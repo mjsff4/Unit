@@ -9,20 +9,23 @@
  */
 import { useKeepAwake } from 'expo-keep-awake';
 import { Redirect, Stack, useRouter } from 'expo-router';
-import { ListChecks, LogOut, Map as MapIcon, Siren } from 'lucide-react-native';
+import { ListChecks, LogOut, Map as MapIcon, Navigation, Siren } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { type LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { RigStatusConfirm } from '@/components/rig/rig-status-confirm';
 import { HoldToConfirmButton } from '@/components/status/hold-to-confirm-button';
 import { useAuthStore } from '@/lib/auth';
+import { isFieldRedacted, ProtectedFieldIds } from '@/lib/data-protection/redacted';
+import { openMapsWithDirections } from '@/lib/navigation';
 import { getOfferedStatuses, resolveCurrentStatusId } from '@/lib/status-flow';
 import { setRigModeEnabled } from '@/lib/storage/rig-mode';
 import { readableColors } from '@/lib/utils';
+import { type StatusesResultData } from '@/models/v4/statuses/statusesResultData';
 import { useCoreStore } from '@/stores/app/core-store';
 import { useLocationStore } from '@/stores/app/location-store';
-import { useStatusBottomSheetStore } from '@/stores/status/store';
 import { useToastStore } from '@/stores/toast/store';
 
 const BOARD_BACKGROUND = '#0b1220';
@@ -61,6 +64,26 @@ const formatElapsed = (fromMs: number, nowMs: number): string => {
   return `${hours} h ${totalMinutes % 60} min`;
 };
 
+const TILE_GAP = 10;
+
+/**
+ * Font size that fits a status name on at most two lines of a tile. Computed here instead of
+ * adjustsFontSizeToFit, which on Android can shrink a re-rendered tile's text to nothing.
+ */
+const tileFontSizeFor = (text: string, tileWidth: number, tileHeight: number): number => {
+  const words = (text || '').toUpperCase().split(/\s+/).filter(Boolean);
+  const longestWord = words.reduce((max, word) => Math.max(max, word.length), 1);
+  const charsPerLine = Math.max(longestWord, Math.ceil((text || '').length / 2), 4);
+  const byWidth = (tileWidth * 0.88) / (charsPerLine * 0.64);
+  const byHeight = tileHeight * 0.3;
+  return Math.max(16, Math.min(40, byWidth, byHeight));
+};
+
+const parseCoordinate = (value: unknown): number | null => {
+  const parsed = typeof value === 'number' ? value : parseFloat(String(value ?? ''));
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
 const RigScreen: React.FC = () => {
   useKeepAwake();
   const { t } = useTranslation();
@@ -72,14 +95,19 @@ const RigScreen: React.FC = () => {
   const activeUnitStatus = useCoreStore((state) => state.activeUnitStatus);
   const activeStatuses = useCoreStore((state) => state.activeStatuses);
   const activeCall = useCoreStore((state) => state.activeCall);
-  const isHoldMode = useCoreStore((state) => state.config?.StatusHoldToConfirm === true);
-  const setStatusSheetOpen = useStatusBottomSheetStore((state) => state.setIsOpen);
   const showToast = useToastStore((state) => state.showToast);
   const gpsAccuracy = useLocationStore((state) => state.accuracy);
   const gpsTimestamp = useLocationStore((state) => state.timestamp);
 
   const [now, setNow] = useState(() => Date.now());
   const [showAllStatuses, setShowAllStatuses] = useState(false);
+  const [confirmStatus, setConfirmStatus] = useState<StatusesResultData | null>(null);
+  const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
+
+  const handleGridLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setGridSize((current) => (Math.abs(current.width - width) < 1 && Math.abs(current.height - height) < 1 ? current : { width, height }));
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS);
@@ -114,16 +142,37 @@ const RigScreen: React.FC = () => {
         ? t('rig.gps_stale', 'GPS old')
         : t('rig.gps_ok', 'GPS ±{{meters}} m', { meters: Math.round(gpsAccuracy ?? 0) });
 
-  const handleStatusPress = useCallback(
-    (status: (typeof offered.offered)[number], holdConfirmed: boolean) => {
-      setStatusSheetOpen(true, status, holdConfirmed ? { holdConfirmed: true } : undefined);
-    },
-    [setStatusSheetOpen]
-  );
+  const handleStatusPress = useCallback((status: StatusesResultData) => {
+    setConfirmStatus(status);
+  }, []);
 
   const handleOpenApp = useCallback(() => {
     router.push('/');
   }, [router]);
+
+  // Navigate to the active call: its coordinates, or its address when it has none (and it is not withheld).
+  const callNavigation = useMemo(() => {
+    if (!activeCall?.CallId) return null;
+    let latitude = parseCoordinate(activeCall.Latitude);
+    let longitude = parseCoordinate(activeCall.Longitude);
+    if (latitude === null || longitude === null || (latitude === 0 && longitude === 0)) {
+      const parts = (activeCall.Geolocation || '').split(',');
+      latitude = parts.length === 2 ? parseCoordinate(parts[0].trim()) : null;
+      longitude = parts.length === 2 ? parseCoordinate(parts[1].trim()) : null;
+    }
+    const address = activeCall.Address && !isFieldRedacted(activeCall.RedactedFields, ProtectedFieldIds.callAddress, activeCall.Address) ? activeCall.Address.trim() : '';
+    if ((latitude === null || longitude === null) && !address) return null;
+    return { latitude, longitude, address, name: address || activeCall.Name };
+  }, [activeCall]);
+
+  const handleNavigate = useCallback(async () => {
+    if (!callNavigation) return;
+    const { latitude: userLatitude, longitude: userLongitude } = useLocationStore.getState();
+    const opened = await openMapsWithDirections(callNavigation.latitude, callNavigation.longitude, callNavigation.name, userLatitude || undefined, userLongitude || undefined, callNavigation.address);
+    if (!opened) {
+      showToast('error', t('call_detail.failed_to_open_maps'));
+    }
+  }, [callNavigation, showToast, t]);
 
   const handleOpenCall = useCallback(() => {
     if (activeCall?.CallId) {
@@ -147,7 +196,9 @@ const RigScreen: React.FC = () => {
   for (let i = 0; i < statuses.length; i += columns) {
     rows.push(statuses.slice(i, i + columns));
   }
-  const tileFontSize = statuses.length <= 8 ? 30 : 24;
+  const rowCount = Math.max(rows.length, 1);
+  const tileWidth = gridSize.width > 0 ? (gridSize.width - TILE_GAP * (columns - 1)) / columns : 200;
+  const tileHeight = gridSize.height > 0 ? (gridSize.height - 16 - TILE_GAP * (rowCount - 1)) / rowCount : 120;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
@@ -195,7 +246,7 @@ const RigScreen: React.FC = () => {
       </View>
 
       {/* Status tiles */}
-      <View style={styles.grid}>
+      <View style={styles.grid} onLayout={handleGridLayout}>
         {!activeUnitId || statuses.length === 0 ? (
           <View style={styles.emptyState}>
             <Text style={styles.emptyTitle}>{t('rig.pick_unit', 'Pick your unit in the full app first')}</Text>
@@ -210,41 +261,28 @@ const RigScreen: React.FC = () => {
               {row.map((status) => {
                 const isCurrent = String(status.Id) === currentStatusId;
                 const { backgroundColor, textColor } = readableColors(status.BColor, '#ffffff');
-                const label = (
-                  <View style={styles.tileContent}>
-                    <Text style={[styles.tileText, { color: textColor, fontSize: tileFontSize }]} numberOfLines={2} adjustsFontSizeToFit>
-                      {status.Text}
-                    </Text>
-                    {isCurrent ? <Text style={[styles.currentTag, { color: textColor }]}>{t('rig.current', 'CURRENT')}</Text> : null}
-                  </View>
-                );
-                const tileStyle = [styles.tile, isCurrent ? styles.tileCurrent : null];
+                const fontSize = tileFontSizeFor(status.Text, tileWidth, tileHeight);
 
-                return isHoldMode ? (
-                  <HoldToConfirmButton
-                    key={status.Id}
-                    testID={`rig-status-hold-${status.Id}`}
-                    onConfirm={() => handleStatusPress(status, true)}
-                    onTap={() => showToast('info', t('status.hold_to_set_hint'))}
-                    backgroundColor={backgroundColor}
-                    foregroundColor={textColor}
-                    style={tileStyle}
-                    contentStyle={styles.holdContent}
-                    accessibilityLabel={status.Text}
-                  >
-                    {label}
-                  </HoldToConfirmButton>
-                ) : (
+                return (
                   <Pressable
                     key={status.Id}
                     testID={`rig-status-${status.Id}`}
-                    style={({ pressed }) => [...tileStyle, { backgroundColor, opacity: pressed ? 0.75 : 1 }]}
-                    onPress={() => handleStatusPress(status, false)}
+                    style={({ pressed }) => [styles.tile, isCurrent ? styles.tileCurrent : null, { backgroundColor, opacity: pressed ? 0.75 : 1 }]}
+                    onPress={() => handleStatusPress(status)}
                     android_ripple={{ color: 'rgba(255,255,255,0.25)' }}
                     accessibilityRole="button"
                     accessibilityLabel={isCurrent ? `${status.Text}, ${t('status.current')}` : status.Text}
                   >
-                    {label}
+                    <View style={styles.tileContent}>
+                      <Text style={[styles.tileText, { color: textColor, fontSize, lineHeight: Math.round(fontSize * 1.15) }]} numberOfLines={2} allowFontScaling={false}>
+                        {status.Text}
+                      </Text>
+                      {isCurrent ? (
+                        <Text style={[styles.currentTag, { color: textColor }]} allowFontScaling={false}>
+                          {t('rig.current', 'CURRENT')}
+                        </Text>
+                      ) : null}
+                    </View>
                   </Pressable>
                 );
               })}
@@ -257,12 +295,14 @@ const RigScreen: React.FC = () => {
         )}
       </View>
 
-      {/* Footer: full app, all statuses, exit */}
+      {/* Footer: navigate to the active call, all statuses, exit (the only way off the board) */}
       <View style={styles.footer}>
-        <Pressable style={styles.footerButton} onPress={handleOpenApp} accessibilityRole="button" testID="rig-open-app">
-          <MapIcon size={24} color="#ffffff" />
-          <Text style={styles.footerButtonText}>{t('rig.open_app', 'Full app')}</Text>
-        </Pressable>
+        {callNavigation ? (
+          <Pressable style={[styles.footerButton, styles.navigateButton]} onPress={handleNavigate} accessibilityRole="button" testID="rig-navigate">
+            <Navigation size={26} color="#ffffff" />
+            <Text style={styles.footerButtonText}>{t('rig.navigate', 'NAVIGATE')}</Text>
+          </Pressable>
+        ) : null}
 
         {offered.isRestricted || showAllStatuses ? (
           <Pressable style={styles.footerButton} onPress={() => setShowAllStatuses((value) => !value)} accessibilityRole="button" testID="rig-toggle-all">
@@ -289,6 +329,7 @@ const RigScreen: React.FC = () => {
           </View>
         </HoldToConfirmButton>
       </View>
+      <RigStatusConfirm status={confirmStatus} onClose={() => setConfirmStatus(null)} />
     </SafeAreaView>
   );
 };
@@ -354,6 +395,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e3a8a',
   },
   footerButtonText: { color: '#ffffff', fontSize: 18, fontWeight: '700' },
+  navigateButton: { backgroundColor: '#15803d', paddingHorizontal: 30 },
   exitButton: { height: 54, borderRadius: 12 },
   exitContent: { height: 54, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center' },
   emptyState: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 20 },

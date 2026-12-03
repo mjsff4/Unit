@@ -1831,6 +1831,8 @@
     "your_record_says": "Your record:"
   },
   "rig": {
+    "cancel": "CANCEL",
+    "confirm_question": "Set this status?",
     "current": "CURRENT",
     "enter": "Rig mode",
     "exit": "Exit rig mode",
@@ -1839,11 +1841,19 @@
     "gps_none": "No GPS",
     "gps_ok": "GPS ±{{meters}} m",
     "gps_stale": "GPS old",
+    "loading": "Loading…",
+    "more_options": "More options",
+    "navigate": "NAVIGATE",
+    "next_note": "NEXT: ADD NOTE",
     "no_call": "No active call",
+    "no_destinations": "No calls or stations to pick. Use More options.",
     "no_unit": "No unit selected",
     "open_app": "Full app",
+    "pick_destination": "Responding to",
     "pick_unit": "Pick your unit in the full app first",
+    "send": "SEND",
     "since": "since {{time}} · {{elapsed}}",
+    "station": "Station",
     "unknown_status": "Unknown"
   },
   "roles": {
