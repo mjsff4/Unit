@@ -70,7 +70,11 @@ export const vaultRead = async <T>(scope: string, name: string): Promise<T | nul
   if (!ciphertext) return null;
   const key = await keyFor(scope);
   try {
-    const bytes = await aesDecryptAsync(AESSealedData.fromCombined(ciphertext), key, { additionalData: Buffer.from(`${scope}:${name}`, 'utf8').toString('base64') });
+    // fromCombined takes bytes: on Android the native side rejects a base64 string ("Value is a
+    // string, expected an Object"), which made every read fail there. A plain Uint8Array, not a
+    // Buffer, crosses the native bridge.
+    const sealed = AESSealedData.fromCombined(new Uint8Array(Buffer.from(ciphertext, 'base64')));
+    const bytes = await aesDecryptAsync(sealed, key, { additionalData: Buffer.from(`${scope}:${name}`, 'utf8').toString('base64') });
     return JSON.parse(Buffer.from(bytes).toString('utf8')) as T;
   } catch (error) {
     // ZX70 build: an entry this key cannot open (sealed with a key the device lost, or altered) is

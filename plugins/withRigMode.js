@@ -172,8 +172,11 @@ const withRigMode = (config) => {
     if (!application) {
       throw new Error('[withRigMode] AndroidManifest has no <application>');
     }
-    const packageName = config.android && config.android.package ? config.android.package : 'com.resgrid.unit';
-    const receiverName = `${packageName}.RigBootReceiver`;
+    // The receiver's class lives in the Kotlin package the sources are written to (the gradle
+    // namespace, com.resgrid.unit), not the app ID (com.mjsff4.resgridunit). Naming it by the app ID
+    // made Android crash at every boot with ClassNotFoundException.
+    const basePackageName = resolveBasePackageName(config.modRequest.projectRoot);
+    const receiverName = `${basePackageName}.RigBootReceiver`;
     application.receiver = application.receiver || [];
     if (!application.receiver.some((r) => r.$ && r.$['android:name'] === receiverName)) {
       application.receiver.push({

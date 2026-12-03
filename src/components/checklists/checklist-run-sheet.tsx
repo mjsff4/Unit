@@ -3,6 +3,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
+import { useColorScheme } from 'nativewind';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AppState, Image, ScrollView, TextInput, View } from 'react-native';
@@ -23,6 +24,7 @@ import { dataProtectionStore } from '@/stores/data-protection/store';
 
 export const ChecklistRunSheet: React.FC = () => {
   const { t } = useTranslation();
+  const { colorScheme } = useColorScheme();
   const draft = useChecklistsStore((s) => s.active);
   const update = useChecklistsStore((s) => s.update);
   const [step, setStep] = useState(0);
@@ -109,7 +111,9 @@ export const ChecklistRunSheet: React.FC = () => {
   const evidence = item ? draft.images.filter((i) => i.itemId === item.Id).length + draft.run.Files.filter((i) => i.ItemId === item.Id).length : 0;
   return (
     <NativeModal visible animationType="slide" onRequestClose={() => useChecklistsStore.getState().close()}>
-      <SafeAreaView className="flex-1 bg-background-0">
+      {/* ZX70 build: background set directly. The safe-area SafeAreaView doesn't take className, so the
+          modal window stayed white under dark-mode text and the checklist was nearly unreadable. */}
+      <SafeAreaView className="flex-1 bg-background-0" style={{ flex: 1, backgroundColor: colorScheme === 'dark' ? '#121212' : '#ffffff' }}>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
           <Text className="text-xl font-bold">{draft.run.Form.Name}</Text>
           <Text>

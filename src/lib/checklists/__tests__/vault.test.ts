@@ -30,7 +30,13 @@ jest.mock('expo-crypto', () => {
       },
       import: async (s: string) => ({ b: Buffer.from(s, 'base64') }),
     },
-    AESSealedData: { fromCombined: (v: string) => new Uint8Array(bytes(v)) },
+    AESSealedData: {
+      // Like Android's native module: sealed data must arrive as bytes, never as a base64 string.
+      fromCombined: (v: string | Uint8Array) => {
+        if (typeof v === 'string') throw new Error('Value is a string, expected an Object');
+        return new Uint8Array(bytes(v));
+      },
+    },
     aesEncryptAsync: async (data: string | Uint8Array, key: { b: Buffer }, options: { additionalData: string | Uint8Array }) => {
       const iv = crypto.randomBytes(12);
       const cipher = crypto.createCipheriv('aes-256-gcm', key.b, iv);
