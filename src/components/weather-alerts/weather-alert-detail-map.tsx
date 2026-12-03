@@ -1,4 +1,4 @@
-import type { Camera as MapboxCamera } from '@rnmapbox/maps';
+import type { MapboxCameraRef as MapboxCamera } from '@/components/maps/mapbox';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';

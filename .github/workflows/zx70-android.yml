@@ -1,0 +1,127 @@
+name: ZX70 Android APK
+
+# Builds the ZX70 version of Resgrid Unit (MapLibre map instead of Mapbox) and publishes the
+# APK as a GitHub release, so a script on the PC can download it and install it with adb.
+
+on:
+  push:
+    branches: [zx70-maplibre]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zx70-android
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      APP_ENV: production
+      EXPO_NO_DOTENV: '1'
+      UNIT_BASE_API_URL: https://api.resgrid.com
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      NODE_OPTIONS: --max-old-space-size=6144
+      # ZX70 is x86; arm64-v8a covers ordinary phones and tablets.
+      ABIS: x86,arm64-v8a
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space and add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift /usr/local/.ghcup || true
+          docker system prune -af || true
+          sudo apt-get clean || true
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile || true
+          SWAP_FILE=/swapfile
+          if mountpoint -q /mnt; then SWAP_FILE=/mnt/swapfile; fi
+          sudo fallocate -l 8G "$SWAP_FILE" && sudo chmod 600 "$SWAP_FILE" && sudo mkswap "$SWAP_FILE" && sudo swapon "$SWAP_FILE" || echo "::warning::no swap"
+          mkdir -p "${RUNNER_TEMP}/tmp"
+          echo "TMPDIR=${RUNNER_TEMP}/tmp" >> "$GITHUB_ENV"
+          df -h; free -h
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'yarn'
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies
+        # Not --frozen-lockfile: the map library changed, so yarn.lock is refreshed here.
+        run: yarn install --network-timeout 600000
+
+      - name: Placeholder Firebase config
+        # The real Resgrid Firebase project is private; this lets the build run. Push notifications
+        # from Resgrid will not reach this build (calls still arrive live while the app is open).
+        run: |
+          PKG=$(node -e "console.log(require('./env.js').ClientEnv.PACKAGE)")
+          echo "Android package: $PKG"
+          cat > google-services.json <<EOF
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "zx70-unit-placeholder",
+              "storage_bucket": "zx70-unit-placeholder.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": { "package_name": "$PKG" }
+                },
+                "oauth_client": [],
+                "api_key": [{ "current_key": "AIzaSyA0000000000000000000000000000000" }],
+                "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+
+      - name: Expo prebuild (Android)
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Build release APK
+        working-directory: android
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> ~/.gradle/gradle.properties
+          echo "org.gradle.workers.max=2" >> ~/.gradle/gradle.properties
+          ./gradlew assembleRelease -PreactNativeArchitectures=${ABIS} --no-daemon --stacktrace
+
+      - name: Collect APK
+        id: apk
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          OUT="ResgridUnitZX70-${VERSION}-b${GITHUB_RUN_NUMBER}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$OUT"
+          ls -la "$OUT"
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zx70-apk
+          path: ${{ steps.apk.outputs.file }}
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zx70-b${{ github.run_number }}
+          name: Resgrid Unit ZX70 build ${{ github.run_number }}
+          prerelease: true
+          body: Resgrid Unit 7.655 with the MapLibre map, built for the Getac ZX70 (commit ${{ github.sha }}).
+          files: ${{ steps.apk.outputs.file }}

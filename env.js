@@ -35,8 +35,9 @@ require('dotenv').config({
 // TODO: Replace these values with your own
 
 const BUNDLE_ID = 'com.resgrid.unit'; // ios bundle id
-const PACKAGE = 'com.resgrid.unit'; // android package name
-const NAME = 'Resgrid Unit'; // app name
+// ZX70 build: its own Android package so it installs alongside (or instead of) the store app
+const PACKAGE = 'com.mjsff4.resgridunit'; // android package name
+const NAME = 'Resgrid Unit ZX70'; // app name
 const EXPO_ACCOUNT_OWNER = 'resgrid'; // expo account owner
 const EAS_PROJECT_ID = '6beb03e6-f639-4f35-bef7-5cfb5f173218'; // eas project id
 const SCHEME = 'ResgridUnit'; // app scheme
@@ -114,7 +115,7 @@ const _clientEnv = {
   ANDROID_VERSION_CODE: parseInt(packageJSON.versionCode),
 
   // ADD YOUR ENV VARS HERE TOO
-  BASE_API_URL: process.env.UNIT_BASE_API_URL || 'https://qaapi.resgrid.dev',
+  BASE_API_URL: process.env.UNIT_BASE_API_URL || 'https://api.resgrid.com',
   API_VERSION: process.env.UNIT_API_VERSION || 'v4',
   RESGRID_API_URL: process.env.UNIT_RESGRID_API_URL || '/api/v4',
   CHANNEL_HUB_NAME: process.env.UNIT_CHANNEL_HUB_NAME || 'eventingHub',

@@ -43,6 +43,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   updates: {
+    // ZX70 build: never pull Resgrid's over-the-air JS updates, which would replace this build's code.
+    enabled: false,
     fallbackToCacheTimeout: 0,
   },
   assetBundlePatterns: ['**/*'],
@@ -166,15 +168,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-image',
     'expo-sharing',
     'expo-status-bar',
-    [
-      '@rnmapbox/maps',
-      {
-        // Keep in step with the `mapbox` field of the installed @rnmapbox/maps — the JS
-        // bindings are generated against a specific native SDK, and pinning an older one
-        // makes style props the bindings emit (symbolZOffset and friends) trap natively.
-        RNMapboxMapsVersion: '11.23.1',
-      },
-    ],
+    // ZX70 build: MapLibre replaces @rnmapbox/maps (the Mapbox renderer crashes the ZX70's Intel GPU driver).
+    '@maplibre/maplibre-react-native',
     [
       'expo-location',
       {

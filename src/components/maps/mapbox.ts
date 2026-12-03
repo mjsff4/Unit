@@ -6,3 +6,4 @@
  */
 export { Callout, Camera, CircleLayer, FillLayer, Images, LineLayer, MapView, MarkerView, PointAnnotation, setAccessToken, ShapeSource, StyleURL, SymbolLayer, UserLocation, UserTrackingMode } from './mapbox.native';
 export { default } from './mapbox.native';
+export type { MapboxCameraRef } from './mapbox.native';
