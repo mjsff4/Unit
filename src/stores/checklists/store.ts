@@ -169,9 +169,12 @@ export const useChecklistsStore = create<ChecklistState>()((set, get) => ({
           const draftIds = (await vaultRead<string[]>(scope, 'index')) ?? [];
           assertOpen(scope);
           set({ due, draftIds, error: 'offline' });
-        } catch {
+        } catch (fallbackError) {
+          // ZX70 build: only a real lock reports 'locked'. Anything else here (no saved copy, an
+          // unreadable one) is a failed sync, so the screen offers Refresh, not an unlock it can't do.
+          const fallbackCode = checklistError(fallbackError);
           get().conceal();
-          set({ error: 'locked' });
+          set({ error: fallbackCode === 'locked' || fallbackCode === 'denied' ? fallbackCode : 'retry' });
         }
       } else {
         get().conceal();

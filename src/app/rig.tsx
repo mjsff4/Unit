@@ -217,7 +217,7 @@ const RigScreen: React.FC = () => {
 
         <View style={[styles.panel, styles.statusPanel, { backgroundColor: currentColors.backgroundColor }]}>
           <Text style={[styles.currentStatusText, { color: currentColors.textColor }]} numberOfLines={1}>
-            {currentOption?.Text ?? activeUnitStatus?.State ?? t('rig.unknown_status', 'Unknown')}
+            {(currentOption?.Text ?? activeUnitStatus?.State ?? t('rig.unknown_status', 'Unknown')).toUpperCase()}
           </Text>
           <Text style={[styles.sinceText, { color: currentColors.textColor }]} numberOfLines={1}>
             {statusSince ? t('rig.since', 'since {{time}} · {{elapsed}}', { time: formatClock(statusSince), elapsed: formatElapsed(statusSince, now) }) : ''}
@@ -263,25 +263,27 @@ const RigScreen: React.FC = () => {
                 const { backgroundColor, textColor } = readableColors(status.BColor, '#ffffff');
                 const fontSize = tileFontSizeFor(status.Text, tileWidth, tileHeight);
 
+                // A tile never changes shape when it becomes or stops being the current status: the border
+                // is always there (white only on the current one), the CURRENT line is always laid out
+                // (transparent on the others) and the text is upper-cased here rather than by the style.
+                // The key also changes with the current flag and text size, so the tile is rebuilt fresh
+                // instead of updated in place. Updating it in place blanked its text on the ZX70.
                 return (
                   <Pressable
-                    key={status.Id}
+                    key={`${status.Id}:${isCurrent ? 'current' : 'other'}:${Math.round(fontSize)}`}
                     testID={`rig-status-${status.Id}`}
-                    style={({ pressed }) => [styles.tile, isCurrent ? styles.tileCurrent : null, { backgroundColor, opacity: pressed ? 0.75 : 1 }]}
+                    style={({ pressed }) => [styles.tile, { backgroundColor, borderColor: isCurrent ? '#ffffff' : backgroundColor, opacity: pressed ? 0.75 : 1 }]}
                     onPress={() => handleStatusPress(status)}
-                    android_ripple={{ color: 'rgba(255,255,255,0.25)' }}
                     accessibilityRole="button"
                     accessibilityLabel={isCurrent ? `${status.Text}, ${t('status.current')}` : status.Text}
                   >
                     <View style={styles.tileContent}>
                       <Text style={[styles.tileText, { color: textColor, fontSize, lineHeight: Math.round(fontSize * 1.15) }]} numberOfLines={2} allowFontScaling={false}>
-                        {status.Text}
+                        {(status.Text || '').toUpperCase()}
                       </Text>
-                      {isCurrent ? (
-                        <Text style={[styles.currentTag, { color: textColor }]} allowFontScaling={false}>
-                          {t('rig.current', 'CURRENT')}
-                        </Text>
-                      ) : null}
+                      <Text style={[styles.currentTag, { color: isCurrent ? textColor : 'transparent' }]} allowFontScaling={false} importantForAccessibility="no">
+                        {t('rig.current', 'CURRENT')}
+                      </Text>
                     </View>
                   </Pressable>
                 );
@@ -361,7 +363,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   unitName: { color: '#ffffff', fontSize: 24, fontWeight: '800' },
   mutedText: { color: MUTED_TEXT, fontSize: 15 },
-  currentStatusText: { fontSize: 24, fontWeight: '900', textTransform: 'uppercase' },
+  currentStatusText: { fontSize: 24, fontWeight: '900' },
   sinceText: { fontSize: 15, fontWeight: '600', opacity: 0.9 },
   callTitle: { color: '#ffffff', fontSize: 18, fontWeight: '700', flexShrink: 1 },
   gpsDot: { width: 16, height: 16, borderRadius: 8 },
@@ -372,17 +374,15 @@ const styles = StyleSheet.create({
   tile: {
     flex: 1,
     borderRadius: 16,
-    overflow: 'hidden',
+    borderWidth: 6,
     justifyContent: 'center',
     alignItems: 'center',
     minHeight: 90,
   },
-  tileCurrent: { borderWidth: 6, borderColor: '#ffffff' },
-  tileSpacer: { backgroundColor: 'transparent' },
+  tileSpacer: { backgroundColor: 'transparent', borderColor: 'transparent' },
   tileContent: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  tileText: { fontWeight: '900', textAlign: 'center', textTransform: 'uppercase' },
+  tileText: { fontWeight: '900', textAlign: 'center' },
   currentTag: { marginTop: 6, fontSize: 14, fontWeight: '800', letterSpacing: 2, opacity: 0.9 },
-  holdContent: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   footer: { flexDirection: 'row', alignItems: 'center', height: 64, paddingBottom: 8, gap: 10 },
   footerSpacer: { flex: 1 },
   footerButton: {

@@ -3,7 +3,7 @@
 import { NovuProvider } from '@novu/react-native';
 import Countly from 'countly-sdk-react-native-bridge';
 import * as NavigationBar from 'expo-navigation-bar';
-import { Redirect, SplashScreen, Tabs, useRouter } from 'expo-router';
+import { Redirect, SplashScreen, Tabs } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, type ColorValue, Platform, StyleSheet, useWindowDimensions } from 'react-native';
@@ -30,10 +30,11 @@ import { useSignalRLifecycle } from '@/hooks/use-signalr-lifecycle';
 import { useUnitSubscriberHash } from '@/hooks/use-unit-subscriber-hash';
 import { getAppTabBarHeight } from '@/lib/app-shell-layout';
 import { useAuthStore } from '@/lib/auth';
-import { isRigModeEnabled, syncRigModeAutoStart } from '@/lib/storage/rig-mode';
 import { cacheManager } from '@/lib/cache/cache-manager';
 import { logger } from '@/lib/logging';
+import { routerPushWithRetry } from '@/lib/navigation';
 import { useIsFirstTime } from '@/lib/storage';
+import { isRigModeEnabled, syncRigModeAutoStart } from '@/lib/storage/rig-mode';
 import { type GetConfigResultData } from '@/models/v4/configs/getConfigResultData';
 import { audioService } from '@/services/audio.service';
 import { bluetoothAudioService } from '@/services/bluetooth-audio.service';
@@ -590,17 +591,32 @@ export default function TabLayout() {
   );
 
   // ZX70 build: a rig-mode tablet opens straight to the rig status board, once per app start.
-  const rigRouter = useRouter();
+  // The tabs mount in the same render that finishes init, so the push waits for the navigator to be
+  // ready (and retries) instead of firing at once; a failed push leaves the app on the home screen
+  // rather than taking it down.
   useEffect(() => {
     if (!isInitComplete || status !== 'signedIn' || hasAutoOpenedRigBoard) {
       return;
     }
-    hasAutoOpenedRigBoard = true;
-    syncRigModeAutoStart();
-    if (isRigModeEnabled()) {
-      rigRouter.push('/rig');
-    }
-  }, [isInitComplete, status, rigRouter]);
+    const timer = setTimeout(() => {
+      if (hasAutoOpenedRigBoard) {
+        return;
+      }
+      hasAutoOpenedRigBoard = true;
+      try {
+        syncRigModeAutoStart();
+      } catch (error) {
+        logger.warn({ message: 'Could not sync rig mode auto-start', context: { error } });
+      }
+      if (!isRigModeEnabled()) {
+        return;
+      }
+      routerPushWithRetry('/rig', { maxAttempts: 40, retryDelayMs: 250 }).catch((error: unknown) => {
+        logger.warn({ message: 'Could not open the rig board automatically', context: { error } });
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [isInitComplete, status]);
 
   // Chat and the assistant are reached from the sidebar, not the bottom tab bar,
   // so they are registered as hidden routes (href: null) that render their own header.

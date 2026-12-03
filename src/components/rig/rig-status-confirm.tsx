@@ -120,7 +120,7 @@ export const RigStatusConfirm: React.FC<RigStatusConfirmProps> = ({ status, onCl
       <View style={styles.backdrop}>
         <View style={[styles.banner, { backgroundColor }]}>
           <Text style={[styles.bannerText, { color: textColor }]} numberOfLines={1}>
-            {status.Text}
+            {(status.Text || '').toUpperCase()}
           </Text>
         </View>
 
@@ -212,7 +212,7 @@ export const RigStatusConfirm: React.FC<RigStatusConfirmProps> = ({ status, onCl
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: '#0b1220', padding: 12, gap: 12 },
   banner: { height: 110, borderRadius: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
-  bannerText: { fontSize: 52, fontWeight: '900', textTransform: 'uppercase' },
+  bannerText: { fontSize: 52, fontWeight: '900' },
   destinations: { flex: 1, justifyContent: 'center' },
   sectionTitle: { color: '#9fb0c8', fontSize: 20, fontWeight: '700', marginBottom: 8 },
   hint: { color: '#ffffff', fontSize: 22, textAlign: 'center' },

@@ -1,6 +1,7 @@
 const mockDisk = new Map<string, string>();
 const mockKeys = new Map<string, string>();
 jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
+jest.mock('@/lib/logging', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 jest.mock('react-native-mmkv', () => ({
   MMKV: jest.fn().mockImplementation(() => ({ getString: (k: string) => mockDisk.get(k), set: (k: string, v: string) => mockDisk.set(k, v), delete: (k: string) => mockDisk.delete(k) })),
 }));
@@ -57,13 +58,39 @@ it('persists only ciphertext, isolates tenants and uses a device-only OS key', a
   expect(await vaultRead('server|88|author', 'draft')).toBeNull();
   expect(SecureStore.setItemAsync).toHaveBeenCalledWith(expect.any(String), expect.any(String), { keychainAccessible: 'device-only' });
 });
-it('refuses tampered or relocated ciphertext without a plaintext fallback', async () => {
+it('refuses tampered or relocated ciphertext without a plaintext fallback, and drops it', async () => {
   await vaultWrite('tamper-scope', 'first', { notes: 'private' });
   const first = [...mockDisk.entries()].at(-1)!;
   await vaultWrite('tamper-scope', 'second', { notes: 'second' });
   const second = [...mockDisk.entries()].at(-1)!;
   mockDisk.set(second[0], first[1]);
-  await expect(vaultRead('tamper-scope', 'second')).rejects.toThrow();
+  await expect(vaultRead('tamper-scope', 'second')).resolves.toBeNull();
+  expect(mockDisk.has(second[0])).toBe(false);
+  expect(await vaultRead('tamper-scope', 'first')).toEqual({ notes: 'private' });
+});
+
+it('keeps the session key when the device key store stops returning it', async () => {
+  await vaultWrite('flaky-store', 'draft', { notes: 'kept' });
+  mockKeys.clear();
+  expect(await vaultRead('flaky-store', 'draft')).toEqual({ notes: 'kept' });
+});
+
+it('still works for the session when the device key store cannot save the key', async () => {
+  (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(new Error('keystore unavailable'));
+  await vaultWrite('no-save', 'draft', { notes: 'session only' });
+  expect(await vaultRead('no-save', 'draft')).toEqual({ notes: 'session only' });
+});
+
+it('reads entries sealed with a key the device lost as missing, then recovers', async () => {
+  await vaultWrite('lost-key', 'index', ['a']);
+  mockKeys.clear();
+  let fresh: typeof import('@/lib/checklists/vault') | undefined;
+  jest.isolateModules(() => {
+    fresh = require('@/lib/checklists/vault');
+  });
+  await expect(fresh!.vaultRead('lost-key', 'index')).resolves.toBeNull();
+  await fresh!.vaultWrite('lost-key', 'index', ['b']);
+  expect(await fresh!.vaultRead('lost-key', 'index')).toEqual(['b']);
 });
 
 it('round-trips Unicode and binary evidence through bridge-safe inputs', async () => {

@@ -10,8 +10,9 @@ const { registerAndroidPackage } = require('./utils/register-android-package');
  *
  * - RigModeModule: lets JS store whether rig mode is on in SharedPreferences, where the boot
  *   receiver can read it (MMKV is not readable from a BroadcastReceiver before the app starts).
- * - RigBootReceiver: when the tablet finishes booting and rig mode is on, opens the app, which then
- *   goes straight to the rig status board.
+ * - RigBootReceiver: when the tablet finishes booting and rig mode is on, opens the app 45 seconds
+ *   later (once the modem, GPS and Google services are up), which then goes straight to the rig
+ *   status board.
  */
 
 const PREFS_NAME = 'resgrid_rig_mode';
@@ -78,12 +79,27 @@ class RigModePackage : ReactPackage {
 
 const RECEIVER_KT = `package {{PACKAGE_NAME}}
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 
+/**
+ * Opens the app after the tablet boots when rig mode is on. The launch waits BOOT_LAUNCH_DELAY_MS
+ * after boot instead of firing at once: opening it the instant boot finished crashed it on the ZX70,
+ * while the cellular modem, GPS and Google services were all still starting.
+ */
 class RigBootReceiver : BroadcastReceiver() {
+    companion object {
+        private const val TAG = "RigBootReceiver"
+        private const val BOOT_LAUNCH_DELAY_MS = 45_000L
+        private const val REQUEST_CODE = 7091
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
         if (action != Intent.ACTION_BOOT_COMPLETED && action != "android.intent.action.QUICKBOOT_POWERON") {
@@ -97,10 +113,23 @@ class RigBootReceiver : BroadcastReceiver() {
             val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             launch.putExtra("rigModeBoot", true)
-            context.startActivity(launch)
-            Log.i("RigBootReceiver", "Rig mode is on: opened the app after boot")
+            var flags = PendingIntent.FLAG_UPDATE_CURRENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags = flags or PendingIntent.FLAG_IMMUTABLE
+            }
+            val pending = PendingIntent.getActivity(context, REQUEST_CODE, launch, flags)
+            val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val at = SystemClock.elapsedRealtime() + BOOT_LAUNCH_DELAY_MS
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarms.canScheduleExactAlarms()) {
+                alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending)
+            } else {
+                alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending)
+            }
+            Log.i(TAG, "Rig mode is on: opening the app " + (BOOT_LAUNCH_DELAY_MS / 1000) + "s after boot")
         } catch (e: Exception) {
-            Log.w("RigBootReceiver", "Could not open the app after boot", e)
+            Log.w(TAG, "Could not schedule opening the app after boot", e)
         }
     }
 }

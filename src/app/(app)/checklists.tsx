@@ -47,7 +47,12 @@ export default function ChecklistsScreen() {
     setError(null);
     void work().catch((e) => setError(checklistError(e)));
   };
-  const message = error ?? state.error;
+  const reported = error ?? state.error;
+  // ZX70 build: offer Unlock whenever checklists really are protected, including when the server said
+  // so before access had loaded. A "locked" that isn't about protected data shows as a failed sync,
+  // since there is nothing to unlock.
+  const canUnlock = (state.locked || reported === 'locked') && (state.access ? state.access.IsProtected : reported === 'locked');
+  const message = reported === 'locked' && !canUnlock ? 'retry' : reported;
   return (
     <View className="flex-1 bg-background-0">
       <Stack.Screen options={{ title }} />
@@ -58,7 +63,7 @@ export default function ChecklistsScreen() {
         {calendar ? <ChecklistCalendar /> : null}
         <Text className="text-xl font-bold">{t('checklists.labels.DueChecks')}</Text>
         {message ? <Text accessibilityRole="alert">{t(`checklists.errors.${message}`)}</Text> : null}
-        {state.locked && state.access?.IsProtected ? (
+        {canUnlock ? (
           <Button isDisabled={reveal.isRequesting} onPress={() => void reveal.reveal()}>
             <ButtonText>{t('checklists.ui.unlock')}</ButtonText>
           </Button>
