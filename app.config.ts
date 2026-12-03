@@ -302,6 +302,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     './plugins/withInCallAudioModule.js',
+    // ZX70 build: rig mode boot launch + auto-start preference
+    './plugins/withRigMode.js',
     './plugins/withResourceBundleDeploymentTarget.js',
     ['./plugins/with-app-icon-badge.js', appIconBadgeConfig],
   ],

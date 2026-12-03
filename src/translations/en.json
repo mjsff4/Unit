@@ -1830,6 +1830,22 @@
     "write_refused": "Refused — nothing is written back",
     "your_record_says": "Your record:"
   },
+  "rig": {
+    "current": "CURRENT",
+    "enter": "Rig mode",
+    "exit": "Exit rig mode",
+    "exit_hint": "Hold to turn rig mode off",
+    "exited": "Rig mode off",
+    "gps_none": "No GPS",
+    "gps_ok": "GPS ±{{meters}} m",
+    "gps_stale": "GPS old",
+    "no_call": "No active call",
+    "no_unit": "No unit selected",
+    "open_app": "Full app",
+    "pick_unit": "Pick your unit in the full app first",
+    "since": "since {{time}} · {{elapsed}}",
+    "unknown_status": "Unknown"
+  },
   "roles": {
     "assignedElsewhere": "In another role",
     "clearAssignment": "Clear the current assignment",

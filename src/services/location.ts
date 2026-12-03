@@ -12,6 +12,7 @@ import { logger } from '@/lib/logging';
 import { isWeb } from '@/lib/platform';
 import { loadBackgroundGeolocationState } from '@/lib/storage/background-geolocation';
 import { loadRealtimeGeolocationState, saveRealtimeGeolocationState } from '@/lib/storage/realtime-geolocation';
+import { isRigModeEnabled, onRigModeChange } from '@/lib/storage/rig-mode';
 import { SaveUnitLocationInput } from '@/models/v4/unitLocation/saveUnitLocationInput';
 import { offlineEventManager } from '@/services/offline-event-manager.service';
 import { useCoreStore } from '@/stores/app/core-store';
@@ -37,6 +38,18 @@ const REJECTION_BACKOFF_MAX_MS = 15 * 60 * 1000;
 const MIN_TRANSMIT_INTERVAL_MS = 15 * 1000;
 const MIN_TRANSMIT_DISTANCE_METERS = 25;
 const STATIONARY_TRANSMIT_INTERVAL_MS = 5 * 60 * 1000;
+
+// Rig mode (ZX70 build): a vehicle-mounted terminal on vehicle power. Dispatch gets a GPS position
+// every 5s while the rig is moving (every 10m of travel), instead of every 15s/25m from the balanced
+// provider. A parked rig still reports on the normal 5-minute keep-alive.
+const RIG_MIN_TRANSMIT_INTERVAL_MS = 5 * 1000;
+const RIG_MIN_TRANSMIT_DISTANCE_METERS = 10;
+
+/** Foreground watcher request: GPS at a 3s cadence in rig mode, the balanced provider otherwise. */
+const getForegroundWatchOptions = (): Location.LocationOptions =>
+  isRigModeEnabled()
+    ? { accuracy: Location.Accuracy.High, timeInterval: 3000, distanceInterval: 5 }
+    : { accuracy: Location.Accuracy.Balanced, timeInterval: 15000, distanceInterval: 10 };
 
 /**
  * Options for the OS-managed background task.
@@ -132,9 +145,14 @@ const resetRejectionBackoff = (): void => {
   nextAttemptAtMs = 0;
 };
 
+// Getters, so switching rig mode changes the pacing of the very next fix.
 const transmissionGate = new LocationTransmissionGate({
-  minIntervalMs: MIN_TRANSMIT_INTERVAL_MS,
-  minDistanceMeters: MIN_TRANSMIT_DISTANCE_METERS,
+  get minIntervalMs() {
+    return isRigModeEnabled() ? RIG_MIN_TRANSMIT_INTERVAL_MS : MIN_TRANSMIT_INTERVAL_MS;
+  },
+  get minDistanceMeters() {
+    return isRigModeEnabled() ? RIG_MIN_TRANSMIT_DISTANCE_METERS : MIN_TRANSMIT_DISTANCE_METERS;
+  },
   stationaryIntervalMs: STATIONARY_TRANSMIT_INTERVAL_MS,
 });
 
@@ -451,6 +469,33 @@ class LocationService {
     heartbeatHandler = () => {
       void this.sendHeartbeat();
     };
+    // Rig mode changes the watcher's accuracy and cadence, which only apply to a new subscription.
+    onRigModeChange(() => {
+      void this.restartForegroundWatcher();
+    });
+  }
+
+  /** Replace the running foreground watcher with one using the current options (rig mode on/off). */
+  async restartForegroundWatcher(): Promise<void> {
+    if (isWeb) {
+      return;
+    }
+    try {
+      if (this.watcherPromise) {
+        await this.watcherPromise.catch(() => {});
+      }
+      if (!this.locationSubscription) {
+        return;
+      }
+      await this.locationSubscription.remove();
+      this.locationSubscription = null;
+      if (this.isTrackingRequested && AppState.currentState === 'active') {
+        await this.startForegroundWatcher();
+      }
+      logger.info({ message: 'Foreground location watcher restarted', context: { rigMode: isRigModeEnabled() } });
+    } catch (error) {
+      logger.warn({ message: 'Failed to restart the foreground location watcher', context: { error } });
+    }
   }
 
   static getInstance(): LocationService {
@@ -721,11 +766,7 @@ class LocationService {
     }
 
     const promise = Location.watchPositionAsync(
-      {
-        accuracy: Location.Accuracy.Balanced,
-        timeInterval: 15000,
-        distanceInterval: 10,
-      },
+      getForegroundWatchOptions(),
       (location) => {
         logger.info({
           message: 'Foreground location update received',

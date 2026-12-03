@@ -3,7 +3,7 @@
 import { NovuProvider } from '@novu/react-native';
 import Countly from 'countly-sdk-react-native-bridge';
 import * as NavigationBar from 'expo-navigation-bar';
-import { Redirect, SplashScreen, Tabs } from 'expo-router';
+import { Redirect, SplashScreen, Tabs, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, type ColorValue, Platform, StyleSheet, useWindowDimensions } from 'react-native';
@@ -30,6 +30,7 @@ import { useSignalRLifecycle } from '@/hooks/use-signalr-lifecycle';
 import { useUnitSubscriberHash } from '@/hooks/use-unit-subscriber-hash';
 import { getAppTabBarHeight } from '@/lib/app-shell-layout';
 import { useAuthStore } from '@/lib/auth';
+import { isRigModeEnabled, syncRigModeAutoStart } from '@/lib/storage/rig-mode';
 import { cacheManager } from '@/lib/cache/cache-manager';
 import { logger } from '@/lib/logging';
 import { useIsFirstTime } from '@/lib/storage';
@@ -48,6 +49,9 @@ import { terminologyStore, TermKeys } from '@/stores/terminology/store';
 import { useToastStore } from '@/stores/toast/store';
 import { useWeatherAlertsStore } from '@/stores/weather-alerts/store';
 import { isNetworkError } from '@/utils/network';
+
+// Set once the rig board has been opened automatically for this app start.
+let hasAutoOpenedRigBoard = false;
 
 export default function TabLayout() {
   const { t } = useTranslation();
@@ -584,6 +588,19 @@ export default function TabLayout() {
     }),
     [t, settingsIcon]
   );
+
+  // ZX70 build: a rig-mode tablet opens straight to the rig status board, once per app start.
+  const rigRouter = useRouter();
+  useEffect(() => {
+    if (!isInitComplete || status !== 'signedIn' || hasAutoOpenedRigBoard) {
+      return;
+    }
+    hasAutoOpenedRigBoard = true;
+    syncRigModeAutoStart();
+    if (isRigModeEnabled()) {
+      rigRouter.push('/rig');
+    }
+  }, [isInitComplete, status, rigRouter]);
 
   // Chat and the assistant are reached from the sidebar, not the bottom tab bar,
   // so they are registered as hidden routes (href: null) that render their own header.

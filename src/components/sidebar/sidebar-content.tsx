@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Briefcase, FileText, MessagesSquare, Package, Settings, Sparkles } from 'lucide-react-native';
+import { Briefcase, FileText, MessagesSquare, Package, Settings, Sparkles, Truck } from 'lucide-react-native';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
@@ -11,6 +11,7 @@ import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { getOfferedStatuses, resolveCurrentStatusId } from '@/lib/status-flow';
+import { setRigModeEnabled } from '@/lib/storage/rig-mode';
 import { readableColors } from '@/lib/utils';
 import { useCoreStore } from '@/stores/app/core-store';
 import { useIsChatEnabled, useIsChecklistsEnabled, useIsDeploymentsEnabled, useIsRecordsFieldEnabled } from '@/stores/feature-flags/store';
@@ -91,6 +92,13 @@ const Sidebar = ({ onClose }: SidebarProps) => {
     router.push('/chatbot');
   };
 
+  // ZX70 build: the full-screen rig status board. Turning it on also makes it the start screen.
+  const handleOpenRigMode = () => {
+    setRigModeEnabled(true);
+    onClose?.();
+    router.push('/rig');
+  };
+
   return (
     <ScrollView className="size-full pt-4" contentContainerStyle={{ flexGrow: 1 }}>
       <VStack space="md" className="w-full flex-1 p-2">
@@ -108,6 +116,14 @@ const Sidebar = ({ onClose }: SidebarProps) => {
 
         {/* Check-in timer widget */}
         <CheckInSidebarWidget />
+
+        {/* ZX70 build: rig mode status board (needs an active unit) */}
+        {hasActiveUnit ? (
+          <Button variant="solid" action="primary" size="lg" onPress={handleOpenRigMode} testID="sidebar-rig-mode">
+            <Truck size={20} color="#ffffff" />
+            <ButtonText className="ml-2">{t('rig.enter')}</ButtonText>
+          </Button>
+        ) : null}
 
         {/* Chat + Assistant navigation (hidden when the Chat.System feature flag is off) */}
         {isChatEnabled ? (
