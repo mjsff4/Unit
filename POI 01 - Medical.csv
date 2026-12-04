@@ -1,0 +1,16 @@
+Name,Latitude,Longitude,Address,City,State,Zip,Notes
+LaSalle Veterans' Home,41.347122,-89.092784,1015 O'Conor Avenue,LaSalle,IL,61301,amenity=social_facility · phone: +1 815 223 0303 · OpenStreetMap way/550522979
+1050 Medical Office Building,41.357336,-88.825467,,,,,healthcare=centre · OpenStreetMap way/686217621
+OSF Medical Group - Ottawa South,41.320554,-88.836074,1640 1st Avenue,Ottawa,IL,61350,amenity=clinic · operator: OSF HealthCare · phone: +1 815 431 9208 · OpenStreetMap node/2804579402
+OSF Saint Elizabeth Medical Center,41.356906,-88.82367,1100 East Norris Drive,Ottawa,IL,61350,amenity=hospital · operator: OSF HealthCare · phone: +1 815 433 3100 · OpenStreetMap way/550668370
+OSF Saint Elizabeth Sleep Center,41.355118,-88.821106,,,,,healthcare=clinic · OpenStreetMap way/686217624
+OSF Urgent Care,41.320585,-88.836089,,,,,amenity=clinic · OpenStreetMap way/1393799213
+OSF Urgo Care,41.372473,-88.836694,,,,,amenity=clinic · OpenStreetMap way/1579532211
+Planned Parenthood,41.346217,-88.841849,,,,,amenity=clinic · OpenStreetMap node/6422099815
+Aspen Dental,41.372033,-89.124982,,,,,amenity=dentist · OpenStreetMap node/6312549166
+Finkelstein Eye Associates,41.327808,-89.131175,,,,,amenity=clinic · OpenStreetMap node/2778831723
+LaSalle VA Clinic,41.361989,-89.120973,4461 Progress Boulevard,Peru,IL,61354,amenity=clinic · operator: Veterans Health Administration · OpenStreetMap node/13443137795
+OSF PromptCare,41.345971,-89.125878,,,,,amenity=clinic · OpenStreetMap way/548241672
+OSF Saint Elizabeth Medical Center in Peru,41.329285,-89.125013,925 West Street,Peru,IL,61354,amenity=hospital · operator: OSF HealthCare · phone: +1 815 223 3300 · OpenStreetMap way/550515262
+Walgreens,41.339011,-89.119171,1033 Shooting Park Road,Peru,IL,61354,amenity=pharmacy · OpenStreetMap way/548974675
+Guiding Light Hospice,41.485269,-88.731187,,Serena,,60549,healthcare=hospice · phone: +18158307499 · OpenStreetMap way/854543916

@@ -1,0 +1,30 @@
+{
+  "elements": 1143,
+  "places": 823,
+  "by_type": {
+    "Medical": 15,
+    "Schools & Childcare": 51,
+    "Government & Public Safety": 38,
+    "Churches": 82,
+    "Lodging & Camping": 26,
+    "Parks & Recreation": 108,
+    "Industrial & Utilities": 30,
+    "Transportation": 21,
+    "Landmarks & Waterways": 87,
+    "Apartments & Housing": 0,
+    "Businesses": 365
+  },
+  "by_town": {
+    "Ottawa": 233,
+    "Naplate": 25,
+    "Marseilles": 59,
+    "Peru": 175,
+    "LaSalle": 115,
+    "Oglesby": 57,
+    "Utica": 67,
+    "Grand Ridge": 14,
+    "Serena": 33,
+    "Sheridan": 45
+  },
+  "with_address": 248
+}
