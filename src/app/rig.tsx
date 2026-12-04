@@ -13,8 +13,8 @@ import { Redirect, Stack, useRouter } from 'expo-router';
 import { LayoutGrid, ListChecks, LogOut, Map as MapIcon, Navigation, Siren } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { type LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { type Edge, SafeAreaView } from 'react-native-safe-area-context';
 
 import { RigMap } from '@/components/rig/rig-map';
 import { RigStatusConfirm } from '@/components/rig/rig-status-confirm';
@@ -226,7 +226,7 @@ const RigScreen: React.FC = () => {
   const tileHeight = gridSize.height > 0 ? (gridSize.height - 16 - TILE_GAP * (rowCount - 1)) / rowCount : 120;
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'bottom', 'left', 'right']}>
+    <SafeAreaView style={styles.screen} edges={SCREEN_EDGES}>
       <Stack.Screen options={{ headerShown: false }} />
 
       {/* Top bar: unit, current status, active call, GPS, clock */}
@@ -389,6 +389,11 @@ const RigScreen: React.FC = () => {
     </SafeAreaView>
   );
 };
+
+// The app hides Android's system button bar, but Android 7 (the ZX70) still reports its height as a
+// bottom inset, which left an empty strip under the footer. Like the app's own landscape tab bar, the
+// board ignores the bottom inset on Android.
+const SCREEN_EDGES: Edge[] = Platform.OS === 'android' ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right'];
 
 const styles = StyleSheet.create({
   screen: {
