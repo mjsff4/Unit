@@ -24,6 +24,23 @@ const loggedAt = (call: CallStamp): number => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
+/** How long after it was logged a call this unit is not on is still looked at again (units get added later). */
+export const RECHECK_WINDOW_MS = 6 * 60 * 60 * 1000;
+/** The shortest gap between two looks at the same call; looks only happen when the call list refreshes. */
+export const RECHECK_GAP_MS = 5 * 1000;
+
+/**
+ * Whether to look (again) at a call's dispatch list: never looked at; or this unit wasn't on it, the last look is
+ * at least RECHECK_GAP_MS old and the call was logged within RECHECK_WINDOW_MS (a call with no usable time counts
+ * as recent, so a missing timestamp never hides a dispatch).
+ */
+export const shouldLookAgain = (call: CallStamp, lastLookMs: number | undefined, nowMs: number): boolean => {
+  if (lastLookMs === undefined) return true;
+  if (nowMs - lastLookMs < RECHECK_GAP_MS) return false;
+  const at = loggedAt(call);
+  return at === 0 || nowMs - at <= RECHECK_WINDOW_MS;
+};
+
 /** Calls newest first (by logged time, then by id), so the newest dispatch wins. */
 export const newestFirst = <T extends CallStamp>(calls: T[]): T[] =>
   [...calls].sort((a, b) => loggedAt(b) - loggedAt(a) || (parseInt(String(b.CallId ?? 0), 10) || 0) - (parseInt(String(a.CallId ?? 0), 10) || 0));

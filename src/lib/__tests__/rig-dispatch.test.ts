@@ -1,4 +1,4 @@
-import { findDispatchedStatus, isCallOpen, isUnitDispatched, newestFirst } from '@/lib/rig-dispatch';
+import { findDispatchedStatus, isCallOpen, isUnitDispatched, newestFirst, RECHECK_GAP_MS, RECHECK_WINDOW_MS, shouldLookAgain } from '@/lib/rig-dispatch';
 
 describe('rig dispatch helpers', () => {
   it('finds this unit on a call dispatch list, whatever the id type', () => {
@@ -47,5 +47,18 @@ describe('rig dispatch helpers', () => {
     expect(isCallOpen('2')).toBe(false);
     expect(isCallOpen(null)).toBeNull();
     expect(isCallOpen('')).toBeNull();
+  });
+
+  it('looks again at a recent call this unit was not on yet, but not too often and not at old calls', () => {
+    const now = Date.parse('2026-12-03T21:00:00Z');
+    const recent = { CallId: '1', LoggedOnUtc: '2026-12-03T20:58:00Z' };
+    const old = { CallId: '2', LoggedOnUtc: new Date(now - RECHECK_WINDOW_MS - 60000).toISOString() };
+    const undated = { CallId: '3' };
+    expect(shouldLookAgain(recent, undefined, now)).toBe(true);
+    expect(shouldLookAgain(recent, now - 1000, now)).toBe(false);
+    expect(shouldLookAgain(recent, now - RECHECK_GAP_MS, now)).toBe(true);
+    expect(shouldLookAgain(old, undefined, now)).toBe(true);
+    expect(shouldLookAgain(old, now - 60000, now)).toBe(false);
+    expect(shouldLookAgain(undated, now - 60000, now)).toBe(true);
   });
 });

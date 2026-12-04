@@ -8,13 +8,15 @@
  * live connection reports a call change; as a safety net it is also checked every 30 s while the
  * live connection is down and every 5 minutes while it is up (each check costs cellular data).
  *
- * Each call not looked at yet is checked: if this unit is on its dispatch list, it becomes the active
+ * Each call is checked (and recent calls this unit is not on yet are checked again whenever the list refreshes,
+ * since units are often added after a call is created): if this unit is on its dispatch list, it becomes the active
  * call, the unit is set to the department's "Dispatched" status (only if the department has one;
  * Resgrid has no built-in Dispatched status and its server doesn't change a unit's status on
  * dispatch), the dispatch alert sounds (tone, vibration, screen on, app opened) and the rig board
  * comes up flagged NEW CALL.
  *
- * Calls already open when this starts only fill an empty active call: no status change, no alert.
+ * Calls already open in the first call list fetched after this starts only fill an empty active call: no status
+ * change, no alert. An empty first list counts too, so the next dispatch alerts.
  * A call that shows up after that takes over even if another call is active.
  *
  * Clearing a call that dispatch closed is separate: see use-active-call-closed-watch.
@@ -26,7 +28,7 @@ import { create } from 'zustand';
 import { getCallExtraData } from '@/api/calls/calls';
 import { isFieldRedacted, ProtectedFieldIds } from '@/lib/data-protection/redacted';
 import { logger } from '@/lib/logging';
-import { findDispatchedStatus, isUnitDispatched, newestFirst } from '@/lib/rig-dispatch';
+import { findDispatchedStatus, isUnitDispatched, newestFirst, shouldLookAgain } from '@/lib/rig-dispatch';
 import { DestinationEntityTypes } from '@/models/v4/destinations/destinationEntityTypes';
 import { SaveUnitStatusInput, SaveUnitStatusRoleInput } from '@/models/v4/unitStatus/saveUnitStatusInput';
 import { alertRigDispatch } from '@/services/rig-standby.service';
@@ -103,7 +105,11 @@ export const useRigDispatchWatch = (unitId: string | null): void => {
   const pathnameRef = useRef(pathname);
   const navigationRef = useNavigationContainerRef();
   const navigationRefRef = useRef(navigationRef);
-  const checked = useRef<Set<string>>(new Set());
+  const lastFetchedAt = useCallsStore((state) => state.lastFetchedAt);
+  // This unit's dispatches already acted on (or found at start-up), and when calls it was not on were last looked at.
+  const handled = useRef<Set<string>>(new Set());
+  const lastLook = useRef<Map<string, number>>(new Map());
+  const startedAt = useRef(Date.now());
   const primed = useRef(false);
   const running = useRef(false);
   const mounted = useRef(true);
@@ -138,7 +144,9 @@ export const useRigDispatchWatch = (unitId: string | null): void => {
 
   // A different unit (or rig mode turned back on) starts over.
   useEffect(() => {
-    checked.current = new Set();
+    handled.current = new Set();
+    lastLook.current = new Map();
+    startedAt.current = Date.now();
     primed.current = false;
     useRigDispatchStore.setState({ latest: null });
   }, [unitId]);
@@ -168,26 +176,46 @@ export const useRigDispatchWatch = (unitId: string | null): void => {
     };
   }, [unitId, fetchCalls]);
 
-  // Check calls not looked at yet for this unit on their dispatch list.
+  // Look at each call's dispatch list for this unit: calls not looked at yet, and recent calls this unit was not on
+  // yet (a unit is often added to a call after it is created).
   useEffect(() => {
     if (!unitId || running.current) return;
-    const fresh = newestFirst(calls.filter((call) => call?.CallId && !checked.current.has(String(call.CallId))));
-    if (fresh.length === 0) {
-      if (calls.length > 0) primed.current = true;
+    // Wait for a call list fetched from the server since this started. Until then nothing counts as "already open":
+    // an empty list used to leave this stuck at start-up, so the next dispatch came in silently (no alert, no
+    // NEW CALL, no Dispatched status).
+    if (!lastFetchedAt || lastFetchedAt < startedAt.current) return;
+    const listed = new Set(calls.map((call) => String(call?.CallId ?? '')));
+    for (const id of [...lastLook.current.keys()]) if (!listed.has(id)) lastLook.current.delete(id);
+    for (const id of [...handled.current]) if (!listed.has(id)) handled.current.delete(id);
+    const now = Date.now();
+    const toLook = newestFirst(
+      calls.filter((call) => {
+        if (!call?.CallId) return false;
+        const id = String(call.CallId);
+        return !handled.current.has(id) && shouldLookAgain(call, lastLook.current.get(id), now);
+      })
+    );
+    if (toLook.length === 0) {
+      primed.current = true;
       return;
     }
     const firstPass = !primed.current;
     running.current = true;
     (async () => {
+      // Newest first: the newest dispatch of this unit is acted on; any older ones are only noted.
       let picked = false;
-      for (const call of fresh) {
+      for (const call of toLook) {
         const callId = String(call.CallId);
-        checked.current.add(callId);
-        if (picked) continue;
         try {
           const extra = await getCallExtraData(callId);
           if (!mounted.current) return;
-          if (!isUnitDispatched(extra?.Data?.Dispatches, unitId)) continue;
+          if (!isUnitDispatched(extra?.Data?.Dispatches, unitId)) {
+            lastLook.current.set(callId, Date.now());
+            continue;
+          }
+          handled.current.add(callId);
+          lastLook.current.delete(callId);
+          if (picked) continue;
           const core = useCoreStore.getState();
           if (String(core.activeCallId ?? '') === callId) {
             picked = true;
@@ -210,8 +238,7 @@ export const useRigDispatchWatch = (unitId: string | null): void => {
             logger.warn({ message: 'Rig dispatch: could not set the Dispatched status', context: { callId, error } });
           }
         } catch (error) {
-          // Try this call again on the next refresh.
-          checked.current.delete(callId);
+          // Looked at again on the next refresh.
           logger.warn({ message: 'Rig dispatch: could not check a call for this unit', context: { callId, error } });
         }
       }
@@ -219,5 +246,5 @@ export const useRigDispatchWatch = (unitId: string | null): void => {
     })().finally(() => {
       running.current = false;
     });
-  }, [calls, unitId]);
+  }, [calls, unitId, lastFetchedAt, openRigBoard]);
 };
