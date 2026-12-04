@@ -30,6 +30,7 @@ import { useRigDispatchWatch } from '@/hooks/use-rig-dispatch-watch';
 import { useRigModeEnabled } from '@/hooks/use-rig-mode-enabled';
 import { useSharedSessionLifecycle } from '@/hooks/use-shared-session-lifecycle';
 import { useSignalRLifecycle } from '@/hooks/use-signalr-lifecycle';
+import { useStatusSignalRUpdates } from '@/hooks/use-status-signalr-updates';
 import { useUnitSubscriberHash } from '@/hooks/use-unit-subscriber-hash';
 import { getAppTabBarHeight } from '@/lib/app-shell-layout';
 import { useAuthStore } from '@/lib/auth';
@@ -73,6 +74,8 @@ export default function TabLayout() {
   const { isActive, appState } = useAppLifecycle();
   // ZX70 build: drop the active call once dispatch closes it.
   useActiveCallClosedWatch();
+  // ZX70 build: pick up this unit's status when it changes elsewhere (e.g. Dispatch returns it to Available).
+  useStatusSignalRUpdates();
   const { trackEvent } = useAnalytics();
   // A shared vehicle session: lock on background and restart, follow the idle lock and shift end (plan section 10.5).
   const sharedSession = useSharedSessionLifecycle(status === 'signedIn');

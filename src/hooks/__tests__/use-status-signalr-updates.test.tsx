@@ -233,6 +233,41 @@ describe('useStatusSignalRUpdates', () => {
     expect(mockRefreshActiveUnitStatus).not.toHaveBeenCalled();
   });
 
+  it("refreshes this unit's status on Resgrid's real payload: a bare unit-state id", () => {
+    mockSignalRState.lastUnitStatusTimestamp = 12345;
+    mockSignalRState.lastUnitStatusMessage = 98765;
+
+    renderHook(useStatusSignalRUpdates);
+    advancePastDebounce();
+
+    expect(mockRefreshActiveUnitStatus).toHaveBeenCalledWith('123');
+  });
+
+  it('treats a numeric-string id the same and still ignores other text', () => {
+    mockSignalRState.lastUnitStatusTimestamp = 12345;
+    mockSignalRState.lastUnitStatusMessage = '98765';
+
+    const { rerender } = renderHook(useStatusSignalRUpdates);
+    advancePastDebounce();
+    expect(mockRefreshActiveUnitStatus).toHaveBeenCalledTimes(1);
+
+    mockSignalRState.lastUnitStatusTimestamp = 12346;
+    mockSignalRState.lastUnitStatusMessage = 'not an id';
+    rerender({});
+    advancePastDebounce();
+    expect(mockRefreshActiveUnitStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches a numeric UnitId against the string unit id', () => {
+    mockSignalRState.lastUnitStatusTimestamp = 12345;
+    mockSignalRState.lastUnitStatusMessage = { UnitId: 123 };
+
+    renderHook(useStatusSignalRUpdates);
+    advancePastDebounce();
+
+    expect(mockRefreshActiveUnitStatus).toHaveBeenCalledWith('123');
+  });
+
   it('should coalesce a burst of updates into a single refresh', () => {
     mockSignalRState.lastUnitStatusTimestamp = 12345;
     mockSignalRState.lastUnitStatusMessage = { UnitId: '123', State: 'Available' };

@@ -8,8 +8,25 @@ import { useSignalRStore } from '@/stores/signalr/signalr-store';
 const DEBOUNCE_DELAY = 2000;
 
 interface UnitStatusSignalRMessage {
-  UnitId?: string;
+  UnitId?: string | number;
 }
+
+/**
+ * Whether a unitStatusUpdated message may concern this unit.
+ *
+ * ZX70 build: Resgrid's eventing hub sends only the new unit-state record's id (a number), not the unit's id
+ * (Resgrid.Web.Eventing EventingHub.UnitStatusUpdated → SendAsync(method, id)), so the old check for an object
+ * carrying this unit's UnitId never matched and the app never picked up a status set elsewhere (say Dispatch
+ * returning the unit to Available when it closes the call). A bare id can't be tied to a unit, so it is treated
+ * as "maybe ours" and costs one small status fetch for this unit; an object naming another unit is still skipped.
+ */
+const concernsUnit = (message: unknown, unitId: string): boolean => {
+  if (typeof message === 'number') return Number.isFinite(message);
+  if (typeof message === 'string') return /^\d+$/.test(message.trim());
+  if (!message || typeof message !== 'object') return false;
+  const named = (message as UnitStatusSignalRMessage).UnitId;
+  return named !== undefined && named !== null && String(named) === String(unitId);
+};
 
 export const useStatusSignalRUpdates = () => {
   const lastProcessedTimestamp = useRef<number>(0);
@@ -25,9 +42,7 @@ export const useStatusSignalRUpdates = () => {
       return;
     }
 
-    // Message arrives as a raw object — no JSON round-trip needed.
-    const message = lastUnitStatusMessage as UnitStatusSignalRMessage | null;
-    if (!message || typeof message !== 'object' || message.UnitId !== activeUnitId) {
+    if (!concernsUnit(lastUnitStatusMessage, activeUnitId)) {
       lastProcessedTimestamp.current = lastUnitStatusTimestamp;
       return;
     }
