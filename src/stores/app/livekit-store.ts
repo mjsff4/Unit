@@ -9,6 +9,7 @@ import { create } from 'zustand';
 
 import { getCanConnectToVoiceSession, getDepartmentVoiceSettings } from '../../api/voice';
 import { logger } from '../../lib/logging';
+import { VOICE_NOTIFICATION_ID, voiceForegroundReleased, voiceForegroundStarted } from '../../lib/rig-standby-state';
 import { type DepartmentVoiceChannelResultData } from '../../models/v4/voice/departmentVoiceResultData';
 import { audioService } from '../../services/audio.service';
 import { bluetoothAudioService } from '../../services/bluetooth-audio.service';
@@ -606,7 +607,9 @@ export const useLiveKitStore = create<LiveKitState>((set, get) => ({
           logger.warn({ message: 'Failed to end CallKeep call after unexpected disconnect', context: { error } });
         });
         if (Platform.OS === 'android') {
-          notifee.stopForegroundService().catch((error) => {
+          // ZX70 build: rig standby takes the foreground service back instead of it being stopped.
+          const handBack = voiceForegroundReleased();
+          (handBack ?? notifee.stopForegroundService()).catch((error) => {
             logger.warn({ message: 'Failed to stop foreground service after unexpected disconnect', context: { error } });
           });
         }
@@ -736,6 +739,8 @@ export const useLiveKitStore = create<LiveKitState>((set, get) => ({
       if (Platform.OS === 'android') {
         try {
           await notifee.displayNotification({
+            // ZX70 build: a fixed id, so rig standby can remove it when it takes the service back.
+            id: VOICE_NOTIFICATION_ID,
             title: 'Active PTT Call',
             body: 'There is an active PTT call in progress.',
             android: {
@@ -751,6 +756,7 @@ export const useLiveKitStore = create<LiveKitState>((set, get) => ({
               smallIcon: 'ic_launcher',
             },
           });
+          voiceForegroundStarted();
           logger.info({
             message: 'Android foreground service notification displayed',
           });
@@ -876,10 +882,11 @@ export const useLiveKitStore = create<LiveKitState>((set, get) => ({
         });
       }
 
-      // Stop Android foreground service
+      // Stop Android foreground service (ZX70 build: or hand it back to rig standby)
       if (Platform.OS === 'android') {
         try {
-          await notifee.stopForegroundService();
+          const handBack = voiceForegroundReleased();
+          await (handBack ?? notifee.stopForegroundService());
         } catch (error) {
           logger.error({
             message: 'Failed to stop foreground service',

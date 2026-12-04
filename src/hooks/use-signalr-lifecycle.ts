@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { logger } from '@/lib/logging';
+import { isRigStandbyActive } from '@/lib/rig-standby-state';
 import { useIncidentCommandStore } from '@/stores/calls/incident-command-store';
 import { useSignalRStore } from '@/stores/signalr/signalr-store';
 
@@ -64,9 +65,14 @@ export function useSignalRLifecycle({ isSignedIn, hasInitialized }: UseSignalRLi
     try {
       // Use getState() to access store actions without subscribing to store changes
       const store = useSignalRStore.getState();
+      // ZX70 build: in rig standby the update hub (call events) stays connected in the background so
+      // a dispatch still reaches the rig; the position and chat hubs are dropped to save data.
+      const keepUpdateHub = isRigStandbyActive();
       // Use Promise.allSettled to prevent one failure from blocking the other
-      const hubNames = ['UpdateHub', 'GeolocationHub', 'ChatHub'];
-      const results = await Promise.allSettled([store.disconnectUpdateHub(), store.disconnectGeolocationHub(), store.disconnectChatHub()]);
+      const hubNames = keepUpdateHub ? ['GeolocationHub', 'ChatHub'] : ['UpdateHub', 'GeolocationHub', 'ChatHub'];
+      const results = await Promise.allSettled(
+        keepUpdateHub ? [store.disconnectGeolocationHub(), store.disconnectChatHub()] : [store.disconnectUpdateHub(), store.disconnectGeolocationHub(), store.disconnectChatHub()]
+      );
 
       // Log any failures without throwing
       results.forEach((result, index) => {

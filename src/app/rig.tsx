@@ -18,7 +18,7 @@ import { type Edge, SafeAreaView } from 'react-native-safe-area-context';
 
 import { RigMap } from '@/components/rig/rig-map';
 import { RigStatusConfirm } from '@/components/rig/rig-status-confirm';
-import { useRigDispatchWatch } from '@/hooks/use-rig-dispatch-watch';
+import { useRigDispatchStore } from '@/hooks/use-rig-dispatch-watch';
 import { HoldToConfirmButton } from '@/components/status/hold-to-confirm-button';
 import { useAuthStore } from '@/lib/auth';
 import { isFieldRedacted, ProtectedFieldIds } from '@/lib/data-protection/redacted';
@@ -110,7 +110,8 @@ const RigScreen: React.FC = () => {
 
   const [now, setNow] = useState(() => Date.now());
   // A call this unit gets dispatched to becomes the active call by itself (flagged NEW CALL for 2 min).
-  const dispatch = useRigDispatchWatch(activeUnitId ? String(activeUnitId) : null);
+  // Set by the app-wide dispatch watcher (app layout) while rig mode is on.
+  const dispatch = useRigDispatchStore((state) => state.latest);
   const [showAllStatuses, setShowAllStatuses] = useState(false);
   const [confirmStatus, setConfirmStatus] = useState<StatusesResultData | null>(null);
   const [gridSize, setGridSize] = useState({ width: 0, height: 0 });

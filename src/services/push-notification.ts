@@ -10,6 +10,7 @@ import { registerSignOutHook } from '@/lib/auth/sign-out-hooks';
 import { logger } from '@/lib/logging';
 import { CLIENT_HEADER, RESGRID_CLIENT } from '@/lib/mfa/client-app';
 import { type RouterPushRetryOptions, routerPushWithRetry } from '@/lib/navigation';
+import { isRigNotificationId } from '@/lib/rig-standby-state';
 import { getBaseApiUrl, getOrCreateDeviceUuid } from '@/lib/storage/app';
 import { getAppliedNotificationSoundMode, getModernNotificationSoundsEnabled, setAppliedNotificationSoundMode } from '@/lib/storage/notification-prefs';
 import { type NativePushUnRegistrationInput } from '@/models/v4/device/nativePushUnRegistrationInput';
@@ -425,8 +426,9 @@ class PushNotificationService {
         await this.handleCheckInAction();
       }
 
-      // Handle notification press → deep link when the eventCode routes somewhere, modal otherwise
-      if (type === EventType.PRESS && detail.notification) {
+      // Handle notification press → deep link when the eventCode routes somewhere, modal otherwise.
+      // ZX70 build: rig standby / dispatch alerts just open the app (the rig board is already up).
+      if (type === EventType.PRESS && detail.notification && !isRigNotificationId(detail.notification.id)) {
         if (!(await this.tryDeepLinkForData(detail.notification.data))) {
           this.showModalForData(detail.notification.data, detail.notification.title, detail.notification.body);
         }
@@ -443,7 +445,7 @@ class PushNotificationService {
         await this.handleCheckInAction();
       }
 
-      if (type === EventType.PRESS && detail.notification) {
+      if (type === EventType.PRESS && detail.notification && !isRigNotificationId(detail.notification.id)) {
         if (!(await this.tryDeepLinkForData(detail.notification.data))) {
           this.showModalForData(detail.notification.data, detail.notification.title, detail.notification.body);
         }

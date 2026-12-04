@@ -26,6 +26,8 @@ import { Text } from '@/components/ui/text';
 import { useActiveCallClosedWatch } from '@/hooks/use-active-call-closed-watch';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { useAppLifecycle } from '@/hooks/use-app-lifecycle';
+import { useRigDispatchWatch } from '@/hooks/use-rig-dispatch-watch';
+import { useRigModeEnabled } from '@/hooks/use-rig-mode-enabled';
 import { useSharedSessionLifecycle } from '@/hooks/use-shared-session-lifecycle';
 import { useSignalRLifecycle } from '@/hooks/use-signalr-lifecycle';
 import { useUnitSubscriberHash } from '@/hooks/use-unit-subscriber-hash';
@@ -39,6 +41,7 @@ import { isRigModeEnabled, syncRigModeAutoStart } from '@/lib/storage/rig-mode';
 import { type GetConfigResultData } from '@/models/v4/configs/getConfigResultData';
 import { audioService } from '@/services/audio.service';
 import { bluetoothAudioService } from '@/services/bluetooth-audio.service';
+import { startRigStandby, stopRigStandby } from '@/services/rig-standby.service';
 import { usePushNotifications } from '@/services/push-notification';
 import { UnitListUnavailableError, useCoreStore } from '@/stores/app/core-store';
 import { useCallsStore } from '@/stores/calls/store';
@@ -416,6 +419,19 @@ export default function TabLayout() {
   // Get user ID and config for notifications
   const config = useCoreStore((state) => state.config);
   const activeUnitId = useCoreStore((state) => state.activeUnitId);
+
+  // ZX70 build: while rig mode is on, watch for dispatches of this unit (alert, active call, Dispatched
+  // status, rig board) and keep the app running in the background for them (rig standby).
+  const rigModeOn = useRigModeEnabled();
+  const rigUnitId = rigModeOn && status === 'signedIn' && activeUnitId ? String(activeUnitId) : null;
+  useRigDispatchWatch(rigUnitId);
+  useEffect(() => {
+    if (rigUnitId) {
+      void startRigStandby();
+    } else {
+      void stopRigStandby();
+    }
+  }, [rigUnitId]);
   const rights = securityStore((state) => state.rights);
   const termNames = terminologyStore((state) => state.names);
   const unitSubscriberHash = useUnitSubscriberHash(activeUnitId);
