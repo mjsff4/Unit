@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RigMap } from '@/components/rig/rig-map';
 import { RigStatusConfirm } from '@/components/rig/rig-status-confirm';
+import { useRigDispatchWatch } from '@/hooks/use-rig-dispatch-watch';
 import { HoldToConfirmButton } from '@/components/status/hold-to-confirm-button';
 import { useAuthStore } from '@/lib/auth';
 import { isFieldRedacted, ProtectedFieldIds } from '@/lib/data-protection/redacted';
@@ -81,7 +82,8 @@ const tileFontSizeFor = (text: string, tileWidth: number, tileHeight: number): n
   const words = (text || '').toUpperCase().split(/\s+/).filter(Boolean);
   const longestWord = words.reduce((max, word) => Math.max(max, word.length), 1);
   const charsPerLine = Math.max(longestWord, Math.ceil((text || '').length / 2), 4);
-  const byWidth = (tileWidth * 0.88) / (charsPerLine * 0.64);
+  // Bold capitals run about 0.74 em wide; the 6 px border on each side and a little padding come off first.
+  const byWidth = Math.max(0, tileWidth - 28) / (charsPerLine * 0.74);
   const byHeight = tileHeight * 0.3;
   return Math.max(16, Math.min(40, byWidth, byHeight));
 };
@@ -107,6 +109,8 @@ const RigScreen: React.FC = () => {
   const gpsTimestamp = useLocationStore((state) => state.timestamp);
 
   const [now, setNow] = useState(() => Date.now());
+  // A call this unit gets dispatched to becomes the active call by itself (flagged NEW CALL for 2 min).
+  const dispatch = useRigDispatchWatch(activeUnitId ? String(activeUnitId) : null);
   const [showAllStatuses, setShowAllStatuses] = useState(false);
   const [confirmStatus, setConfirmStatus] = useState<StatusesResultData | null>(null);
   const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
@@ -159,6 +163,8 @@ const RigScreen: React.FC = () => {
   }, [router]);
 
   // Navigate to the active call: its coordinates, or its address when it has none (and it is not withheld).
+  const isNewCall = !!dispatch && !!activeCall?.CallId && String(activeCall.CallId) === dispatch.callId && now - dispatch.at < 2 * 60 * 1000;
+
   const callNavigation = useMemo(() => {
     if (!activeCall?.CallId) return null;
     let latitude = parseCoordinate(activeCall.Latitude);
@@ -240,9 +246,15 @@ const RigScreen: React.FC = () => {
           </Text>
         </View>
 
-        <Pressable style={[styles.panel, styles.callPanel]} onPress={handleOpenCall} disabled={!activeCall?.CallId} accessibilityRole="button">
+        <Pressable
+          style={[styles.panel, styles.callPanel, isNewCall ? styles.callPanelNew : null]}
+          onPress={handleOpenCall}
+          disabled={!activeCall?.CallId}
+          accessibilityRole="button"
+        >
           <View style={styles.row}>
-            <Siren size={22} color={activeCall?.CallId ? '#f87171' : MUTED_TEXT} />
+            <Siren size={22} color={isNewCall ? '#ffffff' : activeCall?.CallId ? '#f87171' : MUTED_TEXT} />
+            {isNewCall ? <Text style={styles.newCallTag}>{t('rig.new_call', 'NEW CALL')}</Text> : null}
             <Text style={styles.callTitle} numberOfLines={1}>
               {activeCall?.CallId ? `${activeCall.Number ? `#${activeCall.Number} ` : ''}${activeCall.Name}` : t('rig.no_call', 'No active call')}
             </Text>
@@ -307,7 +319,7 @@ const RigScreen: React.FC = () => {
                       accessibilityLabel={isCurrent ? `${status.Text}, ${t('status.current')}` : status.Text}
                     >
                       <View style={styles.tileContent}>
-                        <Text style={[styles.tileText, { color: textColor, fontSize, lineHeight: Math.round(fontSize * 1.15) }]} numberOfLines={2} allowFontScaling={false}>
+                        <Text style={[styles.tileText, { color: textColor, fontSize, lineHeight: Math.round(fontSize * 1.15) }]} numberOfLines={2} allowFontScaling={false} textBreakStrategy="simple">
                           {(status.Text || '').toUpperCase()}
                         </Text>
                         {/* Hidden on the other tiles by matching the tile color: the ZX70 ignores a
@@ -398,6 +410,8 @@ const styles = StyleSheet.create({
   unitPanel: { flex: 2 },
   statusPanel: { flex: 2.4, borderWidth: 0 },
   callPanel: { flex: 3 },
+  callPanelNew: { backgroundColor: '#b91c1c', borderColor: '#fecaca' },
+  newCallTag: { color: '#ffffff', fontSize: 15, fontWeight: 'bold', letterSpacing: 1, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: '#7f1d1d' },
   gpsPanel: { flex: 1.6, flexDirection: 'row', alignItems: 'center', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   unitName: { color: '#ffffff', fontSize: 24, fontWeight: '800' },
@@ -422,7 +436,7 @@ const styles = StyleSheet.create({
   },
   tileSpacer: { backgroundColor: 'transparent', borderWidth: 0 },
   tileContent: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  tileText: { fontWeight: '900', textAlign: 'center' },
+  tileText: { fontWeight: 'bold', textAlign: 'center', paddingHorizontal: 4 },
   currentTag: { marginTop: 6, fontSize: 14, fontWeight: '800', letterSpacing: 2, opacity: 0.9 },
   footer: { flexDirection: 'row', alignItems: 'center', height: 64, paddingBottom: 8, gap: 10 },
   footerSpacer: { flex: 1 },
