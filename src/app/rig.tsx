@@ -158,8 +158,11 @@ const RigScreen: React.FC = () => {
     setConfirmStatus(status);
   }, []);
 
+  // Go back to the app that is already underneath the board. Pushing '/' stacked a whole second copy
+  // of the app (with its own map) on every trip, and with ~10 maps open the ZX70's Intel graphics
+  // driver stalled and Android froze the app ("not responding").
   const handleOpenApp = useCallback(() => {
-    router.push('/');
+    router.dismissTo('/');
   }, [router]);
 
   // Navigate to the active call: its coordinates, or its address when it has none (and it is not withheld).
@@ -204,7 +207,7 @@ const RigScreen: React.FC = () => {
   const handleExitRigMode = useCallback(() => {
     setRigModeEnabled(false);
     showToast('info', t('rig.exited', 'Rig mode off'));
-    router.replace('/');
+    router.dismissTo('/');
   }, [router, showToast, t]);
 
   if (authStatus === 'signedOut') {

@@ -1,4 +1,4 @@
-import { isUnitDispatched, newestFirst } from '@/lib/rig-dispatch';
+import { findDispatchedStatus, isCallOpen, isUnitDispatched, newestFirst } from '@/lib/rig-dispatch';
 
 describe('rig dispatch helpers', () => {
   it('finds this unit on a call dispatch list, whatever the id type', () => {
@@ -25,5 +25,27 @@ describe('rig dispatch helpers', () => {
     ];
     expect(newestFirst(calls).map((c) => c.CallId)).toEqual(['53', '51', '50', '52']);
     expect(newestFirst([{ CallId: '9' }, { CallId: '10' }]).map((c) => c.CallId)).toEqual(['10', '9']);
+  });
+
+  it("finds the department's Dispatched status only when there is one", () => {
+    const statuses = [
+      { Id: 1, Text: 'Available' },
+      { Id: 5, Text: 'Responding' },
+      { Id: 21, Text: 'Dispatched' },
+    ];
+    expect(findDispatchedStatus(statuses)?.Id).toBe(21);
+    expect(findDispatchedStatus([{ Id: 3, Text: 'DISPATCH' }])?.Id).toBe(3);
+    expect(findDispatchedStatus([{ Id: 1, Text: 'Available' }])).toBeNull();
+    expect(findDispatchedStatus(null)).toBeNull();
+  });
+
+  it('tells an open call from a closed one and stays unsure on nothing', () => {
+    expect(isCallOpen(0)).toBe(true);
+    expect(isCallOpen('0')).toBe(true);
+    expect(isCallOpen('Active')).toBe(true);
+    expect(isCallOpen(1)).toBe(false);
+    expect(isCallOpen('2')).toBe(false);
+    expect(isCallOpen(null)).toBeNull();
+    expect(isCallOpen('')).toBeNull();
   });
 });

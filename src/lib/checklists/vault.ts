@@ -16,15 +16,25 @@ const keys = new Map<string, Promise<AESEncryptionKey>>();
 // re-reads it from the OS key store on every operation; on the ZX70 (Android 7) a read that comes back
 // empty made it generate and save a new key, after which everything already saved could not be read.
 const sessionKeys = new Map<string, AESEncryptionKey>();
+const KEY_READ_ATTEMPTS = 3;
+const KEY_READ_RETRY_MS = 300;
 const slot = async (scope: string, name: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, `checklists:v1:${scope}:${name}`);
 const loadKey = async (scope: string): Promise<AESEncryptionKey> => {
   const name = `checklists.${await slot(scope, 'key')}`;
   let saved: string | null = null;
   if (native) {
-    try {
-      saved = await SecureStore.getItemAsync(name, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
-    } catch (error) {
-      logger.warn({ message: 'Checklist key could not be read from the device key store', context: { error } });
+    // A read that fails is not a missing key: making and saving a new key here would replace the real
+    // one, and every saved draft would then be unreadable and dropped. Try again briefly, then give up
+    // for now ("try again") and leave the saved key alone.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        saved = await SecureStore.getItemAsync(name, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+        break;
+      } catch (error) {
+        logger.warn({ message: 'Checklist key could not be read from the device key store', context: { attempt, error } });
+        if (attempt >= KEY_READ_ATTEMPTS) throw new Error('checklist_key_unavailable');
+        await new Promise((resolve) => setTimeout(resolve, KEY_READ_RETRY_MS));
+      }
     }
   }
   if (saved) {

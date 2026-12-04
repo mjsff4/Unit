@@ -87,6 +87,24 @@ it('still works for the session when the device key store cannot save the key', 
   expect(await vaultRead('no-save', 'draft')).toEqual({ notes: 'session only' });
 });
 
+it('never replaces the saved key when the device key store fails to read it', async () => {
+  await vaultWrite('scope-read-error', 'draft:1', { kept: true });
+  const savedKeys = new Map(mockKeys);
+  // A fresh app session, whose first key reads all fail.
+  let fresh: typeof import('@/lib/checklists/vault') | undefined;
+  let store: typeof SecureStore | undefined;
+  jest.isolateModules(() => {
+    fresh = require('@/lib/checklists/vault');
+    store = require('expo-secure-store');
+  });
+  const busy = new Error('keystore busy');
+  (store!.getItemAsync as jest.Mock).mockRejectedValueOnce(busy).mockRejectedValueOnce(busy).mockRejectedValueOnce(busy);
+  await expect(fresh!.vaultRead('scope-read-error', 'draft:1')).rejects.toThrow('checklist_key_unavailable');
+  expect(mockKeys).toEqual(savedKeys);
+  // Once the key store answers again, the saved draft is still there.
+  await expect(fresh!.vaultRead('scope-read-error', 'draft:1')).resolves.toEqual({ kept: true });
+});
+
 it('reads entries sealed with a key the device lost as missing, then recovers', async () => {
   await vaultWrite('lost-key', 'index', ['a']);
   mockKeys.clear();

@@ -7,6 +7,7 @@ jest.mock('@/lib/checklists/vault', () => ({
   vaultRemove: jest.fn(async (s: string, n: string) => { mockDisk.delete(`${s}:${n}`); }),
 }));
 jest.mock('@/lib/storage/app', () => ({ getBaseApiUrl: () => 'server' }));
+jest.mock('@/lib/logging', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 jest.mock('@/stores/auth/store', () => { const { create } = jest.requireActual('zustand'); return { __esModule: true, default: create(() => ({ userId: 'author' })) }; });
 jest.mock('@/stores/security/store', () => { const { create } = jest.requireActual('zustand'); return { securityStore: create(() => ({ rights: { DepartmentId: '77' } })) }; });
 jest.mock('@/stores/data-protection/store', () => { const { create } = jest.requireActual('zustand'); return { dataProtectionStore: create((_set: unknown, get: () => { grantToken: string | null; stepUpExpiresAt: number | null }) => ({ grantToken: null, stepUpExpiresAt: null, isStepUpActive: () => !!get().grantToken && (get().stepUpExpiresAt ?? 0) > Date.now() })) }; });
@@ -87,6 +88,16 @@ it('removes acknowledged values, retains a bounded receipt and tolerates a queue
   await flushChecklistDraft(scope, run().Id);
   expect(await vaultRead(scope, `draft:${run().Id}`)).toBeNull(); expect(await vaultRead(scope, 'index')).toEqual([]);
   await flushChecklistDraft(scope, run().Id); expect(server.saveChecklistRun).toHaveBeenCalledTimes(1);
+});
+it('finishes a queued sync whose saved draft is gone instead of failing it as denied', async () => {
+  await useChecklistsStore.getState().load();
+  await expect(flushChecklistDraft(scope, 'gone')).resolves.toBeUndefined();
+  expect(server.saveChecklistRun).not.toHaveBeenCalled(); expect(useChecklistsStore.getState().error).toBeNull();
+});
+it('treats a queued sync before sign-in has finished as try-again, not denied', async () => {
+  useAuthStore.setState({ userId: null as unknown as string });
+  await expect(flushChecklistDraft(scope, run().Id)).rejects.toThrow('checklist_retry');
+  useAuthStore.setState({ userId: 'author' });
 });
 it('checks fresh flag and membership access before decrypting or sending queued work', async () => {
   await useChecklistsStore.getState().load(); await vaultWrite(scope, `draft:${run().Id}`, draft()); jest.mocked(vaultRead).mockClear();

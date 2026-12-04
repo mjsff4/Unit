@@ -5,6 +5,7 @@ import { create } from 'zustand';
 import { getChecklistAccess, getChecklistHistory, getChecklistRun, getDueChecklists, previewChecklistOccurrence, saveChecklistRun, startChecklistRun, uploadChecklistImage } from '@/api/checklists/checklists';
 import { checklistError, syncChecklistDraft } from '@/lib/checklists/sync';
 import { vaultRead, vaultRemove, vaultWrite } from '@/lib/checklists/vault';
+import { logger } from '@/lib/logging';
 import { getBaseApiUrl } from '@/lib/storage/app';
 import { QueuedEventType } from '@/models/offline-queue/queued-event';
 import type { ChecklistAccess, ChecklistDefinition, ChecklistDraft, ChecklistDuePage, ChecklistHistory, ChecklistImage, ChecklistInput, ChecklistRun, ChecklistTarget } from '@/models/v4/checklists';
@@ -110,12 +111,17 @@ const stage = async (draft: ChecklistDraft) => {
   const ids = useChecklistsStore.getState().draftIds;
   useChecklistsStore.setState({ active: draft, draftIds: !draft.run.CanEdit || ids.includes(draft.id) ? ids : [...ids, draft.id], error: null });
 };
+const localDenial = (reason: string): Error => {
+  logger.warn({ message: 'Checklist access denied on this device', context: { reason } });
+  return new Error('denied');
+};
 const readAccess = async (): Promise<string> => {
   const scope = checklistScope();
   if (!scope) throw new Error('denied');
   if (useChecklistsStore.getState().scope !== scope) useChecklistsStore.getState().conceal();
   const access = await getChecklistAccess();
-  if (scope !== checklistScope() || access.UserId !== useAuthStore.getState().userId || access.DepartmentId !== Number(securityStore.getState().rights?.DepartmentId)) throw new Error('denied');
+  if (scope !== checklistScope()) throw localDenial('sign-in changed while checking access');
+  if (access.UserId !== useAuthStore.getState().userId || access.DepartmentId !== Number(securityStore.getState().rights?.DepartmentId)) throw localDenial('access is for a different user or department');
   useChecklistsStore.setState({ access, scope, locked: access.IsProtected && !dataProtectionStore.getState().isStepUpActive() });
   assertOpen(scope);
   return scope;
@@ -332,9 +338,13 @@ export const flushChecklistDraft = (scope: string, id: string): Promise<void> =>
   if (existing) return existing;
   const work = (async () => {
     try {
-      if (scope !== checklistScope()) throw new Error('denied');
+      const signedInScope = checklistScope();
+      // ZX70 build: still signing in (no user or department yet) is "try again", not "denied" -- a denial
+      // also hides the checklist screen. Each local denial logs which check failed (no values).
+      if (!signedInScope) throw new Error('checklist_not_ready');
+      if (scope !== signedInScope) throw localDenial('queued for another sign-in');
       const verified = await readAccess();
-      if (verified !== scope) throw new Error('denied');
+      if (verified !== scope) throw localDenial('sign-in changed during sync');
       await writes.catch(() => undefined);
       const draft = await vaultRead<ChecklistDraft>(scope, `draft:${id}`);
       assertOpen(scope);
@@ -342,9 +352,13 @@ export const flushChecklistDraft = (scope: string, id: string): Promise<void> =>
         const done = (await vaultRead<string[]>(scope, 'acknowledged')) ?? [];
         assertOpen(scope);
         if (done.includes(id)) return;
-        throw new Error('denied');
+        // ZX70 build: the saved draft is gone (removed, or dropped as unreadable), so there is nothing
+        // left to send. Retrying can never succeed and each "denied" hid the checklist screen, so the
+        // queued event is finished here instead.
+        logger.warn({ message: 'Queued checklist has no saved draft left to send; dropping the queued sync' });
+        return;
       }
-      if (draft.scope !== scope) throw new Error('denied');
+      if (draft.scope !== scope) throw localDenial('draft saved under another sign-in');
       if (!draft.queued) {
         if (draft.run.State > 0) await retireDraft(draft);
         return;

@@ -23,6 +23,7 @@ import { Icon } from '@/components/ui/icon';
 import { CloudAlert, Contact, ListTree, Map, Megaphone, Menu, Navigation, Notebook, Settings } from '@/components/ui/lucide-icons';
 import { Pressable } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
+import { useActiveCallClosedWatch } from '@/hooks/use-active-call-closed-watch';
 import { useAnalytics } from '@/hooks/use-analytics';
 import { useAppLifecycle } from '@/hooks/use-app-lifecycle';
 import { useSharedSessionLifecycle } from '@/hooks/use-shared-session-lifecycle';
@@ -67,6 +68,8 @@ export default function TabLayout() {
   const insets = useSafeAreaInsets();
   const isLandscape = width > height;
   const { isActive, appState } = useAppLifecycle();
+  // ZX70 build: drop the active call once dispatch closes it.
+  useActiveCallClosedWatch();
   const { trackEvent } = useAnalytics();
   // A shared vehicle session: lock on background and restart, follow the idle lock and shift end (plan section 10.5).
   const sharedSession = useSharedSessionLifecycle(status === 'signedIn');
