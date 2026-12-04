@@ -210,6 +210,12 @@ def main(out_dir):
         poi_type = classify(t)
         if not poi_type:
             continue
+        # Only the mutual-aid area: within 10 km of one of the towns (the box also reaches Mendota, Earlville...).
+        if nearest_town(lat, lon)[1] > 10:
+            continue
+        # Names that are really an address, and whole rivers or canals (their centre point means nothing).
+        if re.search(r'\b\d{5}\b|,\s*IL\b', name) or t.get('waterway') in ('canal', 'river', 'stream', 'ditch', 'drain'):
+            continue
         street = ' '.join(x for x in (t.get('addr:housenumber', ''), t.get('addr:street', '')) if x).strip()
         if t.get('addr:unit'):
             street = f"{street} Unit {t['addr:unit']}".strip()
@@ -252,7 +258,8 @@ def main(out_dir):
         counts[poi_type] = len(group)
         if not group:
             continue
-        fname = os.path.join(out_dir, f"POI {TYPES.index(poi_type) + 1:02d} - {poi_type.replace('&', 'and')}.csv")
+        number = [p for p in TYPES if counts.get(p)].index(poi_type) + 1
+        fname = os.path.join(out_dir, f"POI {number:02d} - {poi_type.replace('&', 'and')}.csv")
         with open(fname, 'w', newline='', encoding='utf-8') as f:
             w = csv.writer(f)
             w.writerow(header)
